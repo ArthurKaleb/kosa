@@ -384,8 +384,42 @@
     speechSynthesis.getVoices();
     speechSynthesis.onvoiceschanged = function () { speechSynthesis.getVoices(); };
   }
+
+  // Voz reserva: áudio gerado na hora (se a voz do navegador não sair)
+  function falarAudio(texto) {
+    var trechos = [];
+    var resto = String(texto);
+    while (resto.length > 180) {
+      var corte = resto.lastIndexOf(' ', 180);
+      if (corte < 60) corte = 180;
+      trechos.push(resto.slice(0, corte));
+      resto = resto.slice(corte).trim();
+    }
+    if (resto) trechos.push(resto);
+    falando = true;
+    estado.textContent = 'falando';
+    if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
+    atualizarBolha();
+    var i = 0;
+    function proximo() {
+      if (i >= trechos.length) {
+        falando = false;
+        estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
+        atualizarBolha();
+        ligarReconhecimento();
+        return;
+      }
+      var audio = new Audio('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=pt-BR&q=' +
+        encodeURIComponent(trechos[i]));
+      i++;
+      audio.onended = proximo;
+      audio.onerror = proximo;
+      audio.play().catch(proximo);
+    }
+    proximo();
+  }
   function falar(texto) {
-    if (!('speechSynthesis' in window)) { estado.textContent = 'sem voz neste navegador'; return; }
+    if (!('speechSynthesis' in window)) { falarAudio(texto); return; }
     if (!vozLiberada) return;
     if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
     // frases curtas: o Chrome trava em falas longas de uma vez
@@ -399,6 +433,13 @@
     estado.textContent = 'falando';
     if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
     atualizarBolha();
+    var comecou = false;
+    setTimeout(function () {
+      if (!comecou && falando) {
+        speechSynthesis.cancel();
+        falarAudio(texto);
+      }
+    }, 900);
     var restantes = frases.length;
     frases.forEach(function (frase) {
       var fala = new SpeechSynthesisUtterance(frase.trim());
@@ -406,6 +447,7 @@
       fala.rate = 1.02;
       fala.volume = 1;
       if (vozes.length) fala.voice = vozes[0];
+      fala.onstart = function () { comecou = true; };
       fala.onerror = function (evento) {
         if (evento.error && evento.error !== 'interrupted' && evento.error !== 'canceled') {
           estado.textContent = 'erro de voz: ' + evento.error;
