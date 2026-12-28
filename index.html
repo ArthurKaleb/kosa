@@ -134,10 +134,14 @@
   input {
     flex: 1; min-width: 0; padding: 10px 2px; font: inherit; font-size: 16px; color: var(--tinta);
     background: transparent; border: 0; border-bottom: 1px solid #cfcfc8; border-radius: 0;
-    outline: none; text-align: center; transition: border-color .25s;
+    outline: none; text-align: center; caret-color: var(--tinta);
+    box-shadow: 0 0 0 var(--tinta);
+    transition: border-color .35s ease, box-shadow .35s ease;
   }
-  input::placeholder { color: #a9a9a2; }
-  input:focus { border-bottom-color: var(--tinta); }
+  input::placeholder { color: #a9a9a2; transition: color .35s ease, opacity .35s ease; }
+  input:focus { border-bottom-color: var(--tinta); box-shadow: 0 1px 0 var(--tinta); }
+  input:focus::placeholder { color: #8a8a82; }
+  form:focus-within button { border-bottom-color: var(--tinta); }
   form button {
     padding: 10px 2px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
     letter-spacing: .26em; text-transform: uppercase;
@@ -305,7 +309,7 @@
 <script>
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
-<div class="versao" id="versao">v2.5</div>
+<div class="versao" id="versao">v2.6</div>
 <button class="botao-flutuar" id="botao-flutuar" title="Bolinha flutuante sobre outras janelas">flutuar</button>
 <button class="bolha-mic mutado" id="bolha-mic" aria-label="Microfone da KOSA" title="Clique para a KOSA escutar; clique de novo para mutar">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -964,6 +968,13 @@
   document.getElementById('tres-pontos').addEventListener('click', function () {
     var aberto = document.body.classList.toggle('modo-historico');
     document.getElementById('historico').classList.toggle('aberto', aberto);
+  });
+  var placeholderOriginal = inp.placeholder;
+  inp.addEventListener('focus', function () {
+    inp.placeholder = 'pode digitar, Kaleb…';
+  });
+  inp.addEventListener('blur', function () {
+    inp.placeholder = placeholderOriginal;
   });
   document.getElementById('form').addEventListener('submit', function (e) {
     e.preventDefault();
