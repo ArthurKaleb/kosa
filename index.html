@@ -187,6 +187,49 @@
     font-size: 11px; letter-spacing: .22em; color: var(--suave);
     font-variant-numeric: tabular-nums; user-select: none;
   }
+
+  /* ===== Modo papel de parede (Lively): ?papel=1 ===== */
+  .papel { display: none; }
+  body.modo-papel .palco, body.modo-papel .versao, body.modo-papel .botao-flutuar,
+  body.modo-papel .bolha-mic, body.modo-papel .tres-pontos, body.modo-papel .historico { display: none !important; }
+  body.modo-papel { background: radial-gradient(120% 90% at 50% 0%, #ffffff 0%, #f4f4f0 55%, #e8e8e1 100%); }
+  body.modo-papel .papel {
+    display: flex; position: fixed; inset: 0; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; overflow: hidden;
+  }
+  .papel-aneis { position: absolute; left: 50%; top: 46%; width: min(88vmin, 880px); height: min(88vmin, 880px);
+    transform: translate(-50%, -50%); pointer-events: none; }
+  .papel-aneis svg { width: 100%; height: 100%; overflow: visible; }
+  .anel { fill: none; stroke: rgba(22,22,22,.13); stroke-width: 1; transform-origin: 50% 50%; }
+  .anel.tracejado { stroke-dasharray: 2 14; stroke: rgba(22,22,22,.22); animation: girar 140s linear infinite; }
+  .anel.inverso { stroke-dasharray: 60 26; stroke: rgba(22,22,22,.09); animation: girar-inv 200s linear infinite; }
+  .anel.fino { stroke: rgba(22,22,22,.07); animation: respirar 9s ease-in-out infinite; }
+  @keyframes girar { to { transform: rotate(360deg); } }
+  @keyframes girar-inv { to { transform: rotate(-360deg); } }
+  @keyframes respirar { 0%,100% { transform: scale(1); opacity:.75; } 50% { transform: scale(1.035); opacity:1; } }
+  .papel-poeira { position: absolute; inset: 0; pointer-events: none; }
+  .papel-poeira i { position: absolute; border-radius: 50%; background: rgba(22,22,22,.16);
+    animation: flutuar linear infinite; }
+  @keyframes flutuar {
+    0% { transform: translateY(24px); opacity: 0; }
+    18% { opacity: .55; } 82% { opacity: .35; }
+    100% { transform: translateY(-46vh); opacity: 0; } }
+  .papel-centro { position: relative; z-index: 2; animation: respirar-nome 9s ease-in-out infinite; }
+  @keyframes respirar-nome { 0%,100% { transform: scale(1); } 50% { transform: scale(1.012); } }
+  .papel-saudacao { font-size: clamp(20px, 2.6vw, 34px); font-weight: 600; letter-spacing: .01em; color: var(--suave); }
+  .papel-nome { margin-top: 10px; font-size: clamp(64px, 10vw, 132px); font-weight: 500;
+    letter-spacing: .42em; text-indent: .42em; line-height: 1; }
+  .papel-relogio { margin-top: 34px; font-size: clamp(54px, 7.5vw, 104px); font-weight: 600;
+    letter-spacing: .08em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .papel-data { margin-top: 14px; font-size: clamp(14px, 1.5vw, 19px); color: var(--suave);
+    letter-spacing: .24em; text-transform: uppercase; }
+  .papel-lado { position: absolute; bottom: 42px; z-index: 2; font-size: 12px; color: var(--suave);
+    letter-spacing: .26em; text-transform: uppercase; line-height: 2.1; }
+  .papel-lado.esq { left: 48px; text-align: left; }
+  .papel-lado.dir { right: 48px; text-align: right; }
+  .papel-lado b { color: var(--tinta); font-weight: 600; }
+  body.oculto .papel *, body.oculto .ponto { animation-play-state: paused !important; }
+  @media (max-width: 900px) { .papel-lado { display: none; } }
 </style>
 </head>
 <body>
@@ -238,7 +281,30 @@
     </aside>
   </div>
 </div>
-<div class="versao" id="versao">v2.2</div>
+
+<div class="papel" id="papel" aria-hidden="true">
+  <div class="papel-aneis">
+    <svg viewBox="0 0 400 400">
+      <circle class="anel fino" cx="200" cy="200" r="196"></circle>
+      <circle class="anel tracejado" cx="200" cy="200" r="168"></circle>
+      <circle class="anel inverso" cx="200" cy="200" r="138"></circle>
+      <circle class="anel fino" cx="200" cy="200" r="108"></circle>
+    </svg>
+  </div>
+  <div class="papel-poeira" id="papel-poeira"></div>
+  <div class="papel-centro">
+    <div class="papel-saudacao" id="papel-saudacao">Bom dia, Kaleb</div>
+    <div class="papel-nome">KOSA</div>
+    <div class="papel-relogio" id="papel-relogio">--:--</div>
+    <div class="papel-data" id="papel-data"></div>
+  </div>
+  <div class="papel-lado esq">Rede neural<br><b>316.568 pesos</b></div>
+  <div class="papel-lado dir">Memória<br><b id="papel-fatos">0 fatos</b></div>
+</div>
+<script>
+  if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
+</script>
+<div class="versao" id="versao">v2.3</div>
 <button class="botao-flutuar" id="botao-flutuar" title="Bolinha flutuante sobre outras janelas">flutuar</button>
 <button class="bolha-mic mutado" id="bolha-mic" aria-label="Microfone da KOSA" title="Clique para a KOSA escutar; clique de novo para mutar">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -334,6 +400,36 @@
   }
   relogio();
   setInterval(relogio, 1000);
+  if (document.body.classList.contains('modo-papel')) {
+    var poeira = document.getElementById('papel-poeira');
+    for (var pi = 0; pi < 26; pi++) {
+      var grao = document.createElement('i');
+      var tam = 2 + Math.random() * 3;
+      grao.style.width = grao.style.height = tam + 'px';
+      grao.style.left = (Math.random() * 100) + '%';
+      grao.style.top = (55 + Math.random() * 45) + '%';
+      grao.style.animationDuration = (26 + Math.random() * 34) + 's';
+      grao.style.animationDelay = (-Math.random() * 40) + 's';
+      poeira.appendChild(grao);
+    }
+    function papelRelogio() {
+      var agora = new Date();
+      var h = agora.getHours();
+      document.getElementById('papel-saudacao').textContent =
+        (h < 6 ? 'Boa madrugada' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite') + ', Kaleb';
+      document.getElementById('papel-relogio').textContent =
+        agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      document.getElementById('papel-data').textContent =
+        agora.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+      var qtd = document.getElementById('qtd-fatos');
+      if (qtd) document.getElementById('papel-fatos').textContent = qtd.textContent + ' fatos';
+    }
+    papelRelogio();
+    setInterval(papelRelogio, 1000);
+  }
+  document.addEventListener('visibilitychange', function () {
+    document.body.classList.toggle('oculto', document.hidden);
+  });
   setTimeout(function () {
     document.getElementById('palco-nome').classList.add('troca');
   }, 2100);
