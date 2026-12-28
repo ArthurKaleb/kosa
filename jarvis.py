@@ -106,15 +106,15 @@ def responder(frase):
         texto = PIADAS[_estado["piada"] % len(PIADAS)]
         _estado["piada"] += 1
     elif intencao == "triste":
-        texto = "Registrado, Arthur. Quer abrir um jogo pra distrair ou conversar com o Xará Jr?"
+        texto = "Registrado, Arthur. Quer abrir um jogo pra distrair ou conversar um pouco comigo?"
     elif intencao == "feliz":
         texto = "Excelente. Níveis de animação acima do esperado."
     elif intencao == "ajuda":
         texto = ("Entendo pedidos de: hora, data, cálculo, Party Club, Super Duper, "
                  "status, piada — e percebo se você está triste ou feliz.")
     elif intencao == "identidade":
-        texto = ("Sou o JARVIS Mini: uma rede neural de verdade, treinada do zero "
-                 "pelo Xará Jr para você. Pequena, mas minha.")
+        texto = ("Sou a KOSA: uma rede neural de verdade, treinada do zero "
+                 "por você, Arthur. Pequena, mas minha.")
     else:
         texto = "Não entendi, Arthur."
     return f"{texto}\n   [intenção: {intencao} · {confianca:.0f}% de confiança]"

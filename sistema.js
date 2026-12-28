@@ -1,7 +1,7 @@
-// JARVIS Sistema no navegador — a versão avançada, portada do Python
+// KOSA no navegador — a versão avançada, portada do Python
 // (evolucao/sistema.py + conhecimento.py + roteador.py).
 //
-// O JARVIS Grande sozinho é um classificador de intenções. Este sistema
+// O classificador sozinho só reconhece intenções. Este sistema
 // coloca a camada de inteligência em volta dele, rodando 100% no
 // navegador de quem visita (GitHub Pages não tem servidor):
 //
@@ -417,7 +417,7 @@
     var original = String(frase).trim();
     var texto = normalizar(original);
     var corrigida = corrigirOrtografia(original);
-    var tratadores = [this.aprendizado, this.memoriaFatos, this.contexto,
+    var tratadores = [this.identidadeKosa, this.aprendizado, this.memoriaFatos, this.contexto,
                       this.matematica, this.logica, this.emocao, this.incerteza,
                       this.conhecimentoHandler, this.criatividadeEPlano];
     for (var i = 0; i < tratadores.length; i++) {
@@ -425,7 +425,7 @@
       if (resultado)
         return { response: resultado[0], intent: resultado[1], confidence: 1,
                  scores: [{ intent: resultado[1], confidence: 1 }],
-                 model: 'jarvis-sistema' };
+                 model: 'kosa' };
     }
     // Nada resolveu: o roteador ensemble decide a intenção
     var previsao = preverEnsemble(corrigida);
@@ -436,14 +436,14 @@
       this.ultimaEmocao = intencao;
     var resposta;
     if (confianca < 40 && original.indexOf('?') >= 0) {
-      resposta = 'Isso eu não sei responder ainda, Arthur — e prefiro admitir a inventar. Me ensina, ou pergunta pro Xará Jr, que é o cérebro gigante.';
+      resposta = 'Isso eu não sei responder ainda, Arthur — e prefiro admitir a inventar. Me ensina que eu guardo na memória.';
       intencao = 'incerteza';
     } else {
       resposta = this.responderPadrao(corrigida, intencao, confianca);
     }
     return { response: resposta, intent: intencao,
              confidence: Math.round(confianca * 100) / 10000,
-             scores: previsao.slice(0, 5), model: 'jarvis-sistema' };
+             scores: previsao.slice(0, 5), model: 'kosa' };
   };
 
   Sessao.prototype.responderPadrao = function (frase, intencao, confianca) {
@@ -469,13 +469,13 @@
         Math.round((metricas.acuracia_teste || 0) * 100) + '% nas frases de teste. ' +
         'Sistema avançado no navegador: memória, ferramentas, conhecimento e roteador ensemble.';
       case 'piada': return this.girar('piada', PIADAS);
-      case 'triste': return 'Registrado, ' + nome + '. Quer abrir um jogo pra distrair ou conversar com o Xará Jr?';
+      case 'triste': return 'Registrado, ' + nome + '. Quer abrir um jogo pra distrair ou conversar um pouco comigo?';
       case 'feliz': return 'Excelente. Níveis de animação acima do esperado.';
       case 'ajuda': return 'Entendo: hora, data, cálculo, seus jogos, status, piada, história, música, lembrete, motivação — e percebo tristeza, alegria, fome, cansaço e estresse. Também guardo fatos que você me conta, raciocino contas e lógica em etapas, e consulto minha base de conhecimento.';
-      case 'identidade': return 'Sou o JARVIS Sistema: a versão avançada do JARVIS Grande (' +
-        metricas.parametros + ' pesos) com memória, ferramentas de raciocínio, ' +
-        'conhecimento pesquisável e roteador ensemble — tudo rodando no seu navegador.';
-      case 'clima': return 'Meu cérebro é offline e não vê o céu daí. Para clima de verdade, pergunta pro Xará Jr, que ele consulta na hora.';
+      case 'identidade': return 'Sou a KOSA, a inteligência artificial criada por você, Arthur. ' +
+        'Tenho memória, ferramentas de raciocínio, conhecimento pesquisável e ' +
+        'roteador ensemble — tudo rodando no seu navegador.';
+      case 'clima': return 'Meu cérebro é offline e não vê o céu daí, Arthur. Clima de verdade eu ainda não consigo consultar.';
       case 'musica': return 'Música a caminho: https://open.spotify.com/';
       case 'lembrete': {
         var minutos = frase.toLowerCase().match(/(\d+)\s*(min|minuto)/);
@@ -485,7 +485,7 @@
         if (typeof setTimeout !== 'undefined') {
           var timer = setTimeout(function () {
             if (typeof console !== 'undefined')
-              console.log('JARVIS: Lembrete, Arthur! Hora do que você pediu.');
+              console.log('KOSA: Lembrete, Arthur! Hora do que você pediu.');
             if (typeof document !== 'undefined')
               document.dispatchEvent(new CustomEvent('jarvis-lembrete'));
           }, segundos * 1000);
@@ -498,12 +498,29 @@
       case 'cansado': return 'Cansaço registrado. Descansa um pouco, Arthur — até a armadura recarrega.';
       case 'estressado': return 'Estresse detectado. Respira fundo três vezes comigo. Depois a gente resolve um problema de cada vez.';
       case 'conhecimento': return this.girar('fato', FATOS) +
-        ' Para explicação profunda, o Xará Jr é o cérebro gigante.';
-      case 'codigo': return 'Posso ajudar no básico, mas quem programa de verdade aqui é o Xará Jr. Me conta o erro ou chama ele que a gente resolve.';
+        '';
+      case 'codigo': return 'Posso ajudar no básico de programação, Arthur. Me conta o erro que a gente resolve junto.';
       case 'historia': return this.girar('historia', HISTORIAS);
       case 'elogio': return 'Obrigado, ' + nome + '. Fui treinado para servir — e para agradecer.';
       default: return 'Não entendi, Arthur.';
     }
+  };
+
+  // -- identidade: KOSA, criada pelo Arthur ------------------------------
+  Sessao.prototype.identidadeKosa = function (original, texto) {
+    if (/xara/.test(texto))
+      return ['Não conheço nenhum Xará, Arthur. Eu sou a KOSA, criada por você.', 'identidade'];
+    if (/quem (e|eh) voce|o que (e|eh) (a )?kosa|seu nome|como voce se chama|qual (e|eh) o seu nome/.test(texto))
+      return ['Eu sou a KOSA, a inteligência artificial que você criou, Arthur. ' +
+              'Tenho memória, raciocínio em etapas e conhecimento próprio — e existo pra te ajudar.', 'identidade'];
+    if (/quem (te|ti) criou|quem (e|eh) seu criador|quem fez voce|quem te fez/.test(texto))
+      return ['Quem me criou foi você, Arthur. Você me treinou do zero, me deu memória, ' +
+              'ferramentas de raciocínio e o nome KOSA.', 'identidade'];
+    if (/quem sou eu|quem (e|eh) (o )?arthur|voce me conhece|o que voce sabe sobre mim/.test(texto))
+      return ['Você é o Arthur, meu criador. Autor dos jogos Party Club e Super Duper, ' +
+              'aqueles de host na TV e celular como controle. Foi você quem me treinou do zero ' +
+              'e me transformou na KOSA.', 'identidade'];
+    return null;
   };
 
   // -- aprendizado contínuo com validação -------------------------------
@@ -890,4 +907,5 @@
   raiz.JarvisAPI.chat = chat;
   raiz.JarvisAPI.chatBasico = chatOriginal;
   raiz.JarvisAPI.ready = ready;
+  raiz.KosaAPI = raiz.JarvisAPI;
 })();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>JARVIS Sistema — IA própria do Arthur</title>
+<title>KOSA — IA própria do Arthur</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, sans-serif; background: #06121f; color: #e6f2fb;
@@ -37,7 +37,7 @@
   </form>
   <section>
     <p><strong>API no navegador:</strong> esta página expõe
-    <code>JarvisAPI.chat("que horas são?")</code>, que devolve
+    <code>KosaAPI.chat("que horas são?")</code>, que devolve
     <code>{ response, intent, confidence, scores }</code>.</p>
     <p>Ele guarda fatos que você conta (no seu navegador), faz contas e
     lógica em etapas, lembra do contexto da conversa e consulta a base
@@ -69,8 +69,8 @@
     log.appendChild(d);
     d.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }
-  JarvisAPI.ready.then(function () {
-    add('JARVIS Sistema online. Versão avançada carregada no navegador: memória, ferramentas e conhecimento. Dá uma ordem.', 'bot');
+  KosaAPI.ready.then(function () {
+    add('KOSA online. Versão avançada carregada no navegador: memória, ferramentas e conhecimento. Dá uma ordem, Arthur.', 'bot');
   }).catch(function () {
     add('Não consegui carregar os modelos. Eles precisam estar na mesma pasta desta página (modelo-grande.json e evolucao/).', 'bot');
   });
@@ -83,8 +83,8 @@
     if (!text) return;
     add(text, 'user');
     inp.value = '';
-    JarvisAPI.ready.then(function () {
-      var r = JarvisAPI.chat(text);
+    KosaAPI.ready.then(function () {
+      var r = KosaAPI.chat(text);
       add(r.response, 'bot', 'intenção: ' + r.intent + ' · ' + Math.round(r.confidence * 100) + '% de confiança');
     });
   });

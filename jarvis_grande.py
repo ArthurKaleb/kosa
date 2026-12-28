@@ -190,7 +190,7 @@ def responder(frase, intencao_forcada=None, confianca_forcada=None):
     elif intencao == "piada":
         texto = _girar("piada", PIADAS)
     elif intencao == "triste":
-        texto = f"Registrado, {nome}. Quer abrir um jogo pra distrair ou conversar com o Xará Jr?"
+        texto = f"Registrado, {nome}. Quer abrir um jogo pra distrair ou conversar um pouco comigo?"
     elif intencao == "feliz":
         texto = "Excelente. Níveis de animação acima do esperado."
     elif intencao == "ajuda":
@@ -199,12 +199,12 @@ def responder(frase, intencao_forcada=None, confianca_forcada=None):
                  "cansaço e estresse.")
     elif intencao == "identidade":
         m = MODELO["metricas"]
-        texto = (f"Sou o JARVIS Grande: rede neural de {m['parametros']} pesos, "
-                 "treinada do zero pelo Xará Jr para você. Maior que o Mini, "
+        texto = (f"Sou a KOSA: rede neural de {m['parametros']} pesos, "
+                 "treinada do zero por você, Arthur. Maior que o Mini, "
                  "ainda longe de um modelo gigante — mas meu.")
     elif intencao == "clima":
         texto = ("Meu cérebro é offline e não vê o céu daí. Para clima de verdade, "
-                 "pergunta pro Xará Jr, que ele consulta na hora.")
+                 "clima de verdade eu ainda não consigo consultar.")
     elif intencao == "musica":
         texto = "Música a caminho: https://open.spotify.com/"
     elif intencao == "lembrete":
@@ -225,9 +225,9 @@ def responder(frase, intencao_forcada=None, confianca_forcada=None):
     elif intencao == "estressado":
         texto = "Estresse detectado. Respira fundo três vezes comigo. Depois a gente resolve um problema de cada vez."
     elif intencao == "conhecimento":
-        texto = _girar("fato", FATOS) + " Para explicação profunda, o Xará Jr é o cérebro gigante."
+        texto = _girar("fato", FATOS) + " "
     elif intencao == "codigo":
-        texto = ("Posso ajudar no básico, mas quem programa de verdade aqui é o Xará Jr. "
+        texto = ("Posso ajudar no básico de programação, Arthur. "
                  "Me conta o erro ou chama ele que a gente resolve.")
     elif intencao == "historia":
         texto = _girar("historia", HISTORIAS)

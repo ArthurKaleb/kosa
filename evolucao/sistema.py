@@ -295,8 +295,7 @@ class JarvisSistema:
                 return resposta_llm, intencao or "conversa"
         if confianca < 40 and "?" in original:
             return ("Isso eu não sei responder ainda, Arthur — e prefiro admitir "
-                    "a inventar. Me ensina, ou pergunta pro Xará Jr, que é o "
-                    "cérebro gigante.", "incerteza")
+                    "a inventar. Me ensina que eu guardo na memória.", "incerteza")
         resposta = jarvis_grande.responder(corrigida, intencao, confianca)
         resposta = resposta.split("\n   [intenção:")[0]
         return resposta, intencao

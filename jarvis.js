@@ -135,7 +135,7 @@
     var contaDireta = extrairConta(frase);
     if (contaDireta) {
       return { response: contaDireta, intent: 'calculo', confidence: 1,
-               scores: [{ intent: 'calculo', confidence: 1 }], model: 'jarvis-grande' };
+               scores: [{ intent: 'calculo', confidence: 1 }], model: 'kosa' };
     }
     var scores = predict(frase);
     var intencao = scores.length ? scores[0].intent : null;
@@ -164,8 +164,8 @@
         case 'triste': texto = 'Registrado, ' + estado.nome + '. Quer abrir um jogo pra distrair?'; break;
         case 'feliz': texto = 'Excelente. Níveis de animação acima do esperado.'; break;
         case 'ajuda': texto = 'Entendo hora, data, cálculo, seus jogos, status, piada, história, música, lembrete e motivação — e percebo tristeza, alegria, fome, cansaço e estresse.'; break;
-        case 'identidade': texto = 'Sou o JARVIS Grande: rede neural de ' + MODELO.metricas.parametros + ' pesos, treinada do zero para você.'; break;
-        case 'clima': texto = 'Meu cérebro é offline e não vê o céu daí. Para clima de verdade, pergunta pro Xará Jr.'; break;
+        case 'identidade': texto = 'Sou a KOSA, a inteligência artificial criada por você, Arthur.'; break;
+        case 'clima': texto = 'Meu cérebro é offline e não vê o céu daí, Arthur.'; break;
         case 'musica': texto = 'Música a caminho: https://open.spotify.com/'; break;
         case 'lembrete': texto = 'Lembrete anotado aqui no navegador. Para aviso de verdade, usa a versão com servidor.'; break;
         case 'motivacao': texto = girar('motivacao', MOTIVACOES); break;
@@ -173,13 +173,13 @@
         case 'cansado': texto = 'Cansaço registrado. Descansa um pouco — até a armadura recarrega.'; break;
         case 'estressado': texto = 'Estresse detectado. Respira fundo três vezes comigo.'; break;
         case 'conhecimento': texto = girar('fato', FATOS); break;
-        case 'codigo': texto = 'Posso ajudar no básico, mas quem programa de verdade aqui é o Xará Jr.'; break;
+        case 'codigo': texto = 'Posso ajudar no básico de programação, Arthur.'; break;
         case 'historia': texto = girar('historia', HISTORIAS); break;
         case 'elogio': texto = 'Obrigado, ' + estado.nome + '. Fui treinado para servir — e para agradecer.'; break;
         default: texto = 'Não entendi, Arthur.';
       }
     }
-    return { response: texto, intent: intencao, confidence: confianca, scores: scores.slice(0, 5), model: 'jarvis-grande' };
+    return { response: texto, intent: intencao, confidence: confianca, scores: scores.slice(0, 5), model: 'kosa' };
   }
 
   window.JarvisAPI = { ready: ready, chat: chat, predict: predict,

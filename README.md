@@ -1,6 +1,8 @@
-# JARVIS Mini
+# KOSA
 
-Uma rede neural pequenininha, treinada do zero para o Arthur.
+A inteligência artificial própria do Arthur, criada e treinada por ele do zero.
+No site ela roda a versão avançada: memória, ferramentas de raciocínio,
+conhecimento pesquisável e roteador ensemble, tudo no navegador.
 Ela lê uma frase e prevê a intenção dela entre 13 possibilidades:
 saudação, despedida, hora, data, cálculo, Party Club, Super Duper,
 status, piada, triste, feliz, ajuda e identidade.
@@ -40,7 +42,7 @@ de novo. Se criar intenção nova, adicione também a resposta dela em
 
 ---
 
-# JARVIS Grande + API própria
+# KOSA + API própria
 
 Versão maior, treinada do zero em 8min12s:
 
@@ -74,7 +76,7 @@ Versão maior, treinada do zero em 8min12s:
 Sem dependências externas:
 
     python api.py                  # porta 8000, ou a variável PORT
-    JARVIS_API_KEY=segredo python api.py   # exige chave
+    KOSA_API_KEY=segredo python api.py   # exige chave
 
 Endpoints:
 
@@ -89,7 +91,7 @@ Com chave definida, mande `X-API-Key: segredo` ou
 
 Para hospedar: `Dockerfile` e `render.yaml` prontos. No Render,
 conecte o repositório do GitHub e ele sobe sozinho a cada atualização;
-a chave é gerada automaticamente pela variável `JARVIS_API_KEY`.
+a chave é gerada automaticamente pela variável `KOSA_API_KEY`.
 
 ## GitHub Pages (navegador)
 
