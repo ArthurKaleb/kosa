@@ -6,215 +6,150 @@
 <title>KOSA — IA própria do Arthur</title>
 <style>
   * { box-sizing: border-box; }
-  :root {
-    --fundo: #f7f7f5; --painel: #ffffff; --tinta: #141414;
-    --suave: #6f6f6f; --linha: #e3e3e0; --linha-forte: #c9c9c5;
-  }
+  :root { --tinta: #161616; --suave: #8a8a86; --linha: #e8e8e4; }
   body {
     margin: 0; min-height: 100vh; color: var(--tinta);
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-    background:
-      radial-gradient(900px 500px at 50% -10%, #ffffff 0%, transparent 60%),
-      linear-gradient(rgba(20,20,20,.035) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(20,20,20,.035) 1px, transparent 1px),
-      var(--fundo);
-    background-size: auto, 44px 44px, 44px 44px, auto;
+    background: radial-gradient(760px 460px at 50% 0%, #ffffff 0%, #f6f6f3 70%);
   }
-  header {
+  main { max-width: 680px; margin: 0 auto; padding: 34px 20px 40px; text-align: center; }
+
+  .topo {
     display: flex; justify-content: space-between; align-items: center;
-    padding: 18px 28px; border-bottom: 1px solid var(--linha);
-    letter-spacing: .22em; font-size: 12px; color: var(--suave);
-    text-transform: uppercase;
+    font-size: 11px; letter-spacing: .3em; text-transform: uppercase; color: var(--suave);
   }
-  header .marca { color: var(--tinta); font-weight: 700; letter-spacing: .34em; }
-  header .ponto { display: inline-block; width: 7px; height: 7px; border-radius: 50%;
-    background: var(--tinta); margin-right: 8px; animation: pulsa 2.4s infinite; }
-  @keyframes pulsa { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+  .topo .marca { color: var(--tinta); font-weight: 700; }
+  .ponto { display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--tinta); margin-right: 7px; vertical-align: 1px;
+    animation: pulsa 2.6s ease-in-out infinite; }
+  @keyframes pulsa { 0%,100% { opacity: 1; } 50% { opacity: .2; } }
 
-  .grade {
-    display: grid; gap: 20px; padding: 24px 28px 32px;
-    grid-template-columns: 270px 1fr 380px;
-    max-width: 1440px; margin: 0 auto; align-items: start;
-  }
-  .painel {
-    background: var(--painel); border: 1px solid var(--linha);
-    border-radius: 18px; padding: 18px;
-    box-shadow: 0 12px 32px rgba(20,20,20,.05);
-  }
-  .painel h2 {
-    margin: 0 0 14px; font-size: 11px; letter-spacing: .26em;
-    text-transform: uppercase; color: var(--suave); font-weight: 600;
-  }
-  .linha-dado {
-    display: flex; justify-content: space-between; gap: 12px;
-    padding: 8px 0; border-bottom: 1px dashed var(--linha); font-size: 14px;
-  }
-  .linha-dado:last-child { border-bottom: 0; }
-  .linha-dado span { color: var(--suave); }
-  .linha-dado strong { font-weight: 600; font-variant-numeric: tabular-nums; }
-  .barra { height: 4px; border-radius: 99px; background: var(--linha); margin: 6px 0 12px; overflow: hidden; }
-  .barra i { display: block; height: 100%; background: var(--tinta); border-radius: 99px; }
-  .atalhos { display: flex; flex-wrap: wrap; gap: 8px; }
-  .atalhos button {
-    font: inherit; font-size: 13px; padding: 8px 12px; cursor: pointer;
-    background: var(--fundo); color: var(--tinta);
-    border: 1px solid var(--linha-forte); border-radius: 99px;
-    transition: background .2s, color .2s;
-  }
-  .atalhos button:hover { background: var(--tinta); color: #fff; }
-
-  .centro { text-align: center; padding-top: 8px; }
-  .reator { width: min(340px, 72vw); height: auto; margin: 0 auto; display: block; }
-  .reator .gira-lento { transform-origin: 200px 200px; animation: gira 46s linear infinite; }
-  .reator .gira-reverso { transform-origin: 200px 200px; animation: gira-r 30s linear infinite; }
-  .reator .gira-rapido { transform-origin: 200px 200px; animation: gira 14s linear infinite; }
-  .pensando .reator .gira-rapido { animation-duration: 1.6s; }
-  .pensando .reator .gira-reverso { animation-duration: 3.2s; }
+  .reator { width: min(300px, 74vw); height: auto; margin: 44px auto 6px; display: block;
+    filter: drop-shadow(0 18px 28px rgba(22,22,22,.08)); }
+  .reator .gira { transform-origin: 200px 200px; animation: gira 60s linear infinite; }
+  .reator .gira-r { transform-origin: 200px 200px; animation: gira-r 42s linear infinite; }
+  .reator .orbita { transform-origin: 200px 200px; animation: gira 18s linear infinite; }
+  .pensando .reator .orbita { animation-duration: 2s; }
+  .pensando .reator .gira-r { animation-duration: 6s; }
   @keyframes gira { to { transform: rotate(360deg); } }
   @keyframes gira-r { to { transform: rotate(-360deg); } }
-  .saudacao { font-size: clamp(30px, 4.6vw, 46px); font-weight: 650; margin: 18px 0 4px; letter-spacing: -.01em; }
-  .relogio { font-size: 20px; color: var(--suave); font-variant-numeric: tabular-nums; letter-spacing: .18em; }
-  .data { color: var(--suave); margin-top: 4px; font-size: 14px; }
-  .estado {
-    display: inline-block; margin-top: 16px; padding: 7px 16px; font-size: 12px;
-    letter-spacing: .24em; text-transform: uppercase; color: var(--suave);
-    border: 1px solid var(--linha-forte); border-radius: 99px; background: var(--painel);
-  }
 
-  .conversa { display: flex; flex-direction: column; height: min(72vh, 720px); }
-  #log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
-  .msg { max-width: 90%; padding: 10px 14px; border-radius: 16px; line-height: 1.45; white-space: pre-wrap; font-size: 15px; }
-  .bot { align-self: flex-start; background: var(--fundo); border: 1px solid var(--linha); border-bottom-left-radius: 6px; }
-  .user { align-self: flex-end; background: var(--tinta); color: #fff; border-bottom-right-radius: 6px; }
-  .meta { font-size: 11px; color: var(--suave); margin-top: 5px; letter-spacing: .04em; }
-  form { display: flex; gap: 8px; margin-top: 14px; }
-  input {
-    flex: 1; min-width: 0; padding: 13px 16px; font: inherit; color: var(--tinta);
-    background: var(--fundo); border: 1px solid var(--linha-forte); border-radius: 99px; outline: none;
+  .saudacao { font-size: clamp(30px, 6vw, 42px); font-weight: 650; letter-spacing: -.015em; margin: 10px 0 6px; }
+  .relogio { font-size: 17px; color: var(--suave); letter-spacing: .34em; font-variant-numeric: tabular-nums; }
+  .data { color: var(--suave); font-size: 13.5px; margin-top: 5px; }
+  .estado { margin-top: 18px; font-size: 11px; letter-spacing: .3em;
+    text-transform: uppercase; color: var(--suave); }
+
+  .atalhos { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 30px 0 4px; }
+  .atalhos button {
+    font: inherit; font-size: 13px; padding: 8px 15px; cursor: pointer;
+    background: transparent; color: #444; border: 1px solid #d9d9d4; border-radius: 99px;
+    transition: all .2s;
   }
-  input:focus { border-color: var(--tinta); background: #fff; }
+  .atalhos button:hover { background: var(--tinta); border-color: var(--tinta); color: #fff; }
+
+  #log {
+    margin-top: 26px; text-align: left; display: flex; flex-direction: column; gap: 8px;
+    max-height: 46vh; overflow-y: auto; padding: 2px;
+  }
+  .msg { max-width: 88%; padding: 11px 16px; border-radius: 20px; line-height: 1.5;
+    white-space: pre-wrap; font-size: 15px; }
+  .bot { align-self: flex-start; background: #fff; border: 1px solid var(--linha);
+    border-bottom-left-radius: 7px; box-shadow: 0 4px 14px rgba(22,22,22,.04); }
+  .user { align-self: flex-end; background: var(--tinta); color: #fff; border-bottom-right-radius: 7px; }
+  .meta { font-size: 11px; color: var(--suave); margin-top: 5px; }
+
+  form { display: flex; gap: 8px; margin-top: 16px; }
+  input {
+    flex: 1; min-width: 0; padding: 15px 20px; font: inherit; color: var(--tinta);
+    background: #fff; border: 1px solid #d9d9d4; border-radius: 99px; outline: none;
+    box-shadow: 0 6px 18px rgba(22,22,22,.05);
+  }
+  input:focus { border-color: var(--tinta); }
   form button {
-    padding: 13px 22px; font: inherit; font-weight: 650; cursor: pointer;
+    padding: 15px 26px; font: inherit; font-weight: 650; cursor: pointer;
     background: var(--tinta); color: #fff; border: 0; border-radius: 99px;
   }
   form button:hover { background: #333; }
-  footer {
-    max-width: 1440px; margin: 0 auto; padding: 0 28px 28px;
-    color: var(--suave); font-size: 13px; line-height: 1.6;
-  }
-  footer code { background: #fff; border: 1px solid var(--linha); border-radius: 6px; padding: 1px 6px; }
 
-  @media (max-width: 1020px) {
-    .grade { grid-template-columns: 1fr 1fr; }
-    .centro { grid-column: 1 / -1; order: -1; }
-    .conversa { grid-column: 1 / -1; height: 62vh; }
-  }
-  @media (max-width: 640px) {
-    .grade { grid-template-columns: 1fr; padding: 18px 14px 24px; }
-    header, footer { padding-left: 16px; padding-right: 16px; }
-    header .dir { display: none; }
-  }
+  .rodape { margin-top: 34px; color: var(--suave); font-size: 12.5px; line-height: 1.9; }
+  .rodape b { color: #555; font-weight: 600; }
 </style>
 </head>
 <body>
-<header>
-  <div class="marca">K O S A</div>
-  <div><span class="ponto"></span><span id="status-topo">inicializando</span></div>
-  <div class="dir">IA própria do Arthur</div>
-</header>
-
-<div class="grade" id="grade">
-  <div>
-    <section class="painel">
-      <h2>Sistema</h2>
-      <div class="linha-dado"><span>Rede neural</span><strong>316.568 pesos</strong></div>
-      <div class="linha-dado"><span>Intenções</span><strong>24</strong></div>
-      <div class="linha-dado"><span>Frases de treino</span><strong>12.768</strong></div>
-      <div class="linha-dado"><span>Roteador</span><strong>ensemble</strong></div>
-      <div class="linha-dado"><span>Benchmark</span><strong>54/54 · 24/24</strong></div>
-      <div style="margin-top:12px">
-        <div class="linha-dado" style="border:0;padding-bottom:0"><span>Memória</span><strong id="qtd-fatos">—</strong></div>
-        <div class="barra"><i id="barra-memoria" style="width:6%"></i></div>
-        <div class="linha-dado" style="border:0;padding-bottom:0"><span>Conhecimento</span><strong>15 trechos</strong></div>
-        <div class="barra"><i style="width:72%"></i></div>
-      </div>
-    </section>
-    <section class="painel" style="margin-top:20px">
-      <h2>Ordens rápidas</h2>
-      <div class="atalhos">
-        <button data-frase="quem é você?">Quem é você?</button>
-        <button data-frase="status">Status</button>
-        <button data-frase="que horas são?">Que horas são?</button>
-        <button data-frase="quanto é 1457 dividido por 432?">1457 ÷ 432</button>
-        <button data-frase="conta uma piada">Piada</button>
-        <button data-frase="me motiva aí">Motivação</button>
-      </div>
-    </section>
+<main id="palco">
+  <div class="topo">
+    <div class="marca">K O S A</div>
+    <div><span class="ponto"></span><span id="status-topo">inicializando</span></div>
   </div>
 
-  <section class="centro">
-    <svg class="reator" viewBox="0 0 400 400" role="img" aria-label="Núcleo da KOSA">
-      <g fill="none" stroke="#141414">
-        <circle cx="200" cy="200" r="188" stroke-width="1" opacity=".18"/>
-        <g class="gira-lento">
-          <circle cx="200" cy="200" r="172" stroke-width="10" opacity=".08"
-                  stroke-dasharray="2 14"/>
-          <circle cx="200" cy="200" r="158" stroke-width="1.4" opacity=".55"
-                  stroke-dasharray="90 26 14 26"/>
-        </g>
-        <g class="gira-reverso">
-          <circle cx="200" cy="200" r="136" stroke-width="22" opacity=".07"
-                  stroke-dasharray="150 60 40 60"/>
-          <circle cx="200" cy="200" r="118" stroke-width="1.2" opacity=".5"
-                  stroke-dasharray="4 9"/>
-          <path d="M200 64 L200 82 M200 318 L200 336 M64 200 L82 200 M318 200 L336 200"
-                stroke-width="2" opacity=".7"/>
-        </g>
-        <g class="gira-rapido">
-          <circle cx="200" cy="200" r="96" stroke-width="5" opacity=".85"
-                  stroke-dasharray="70 533" stroke-linecap="round"/>
-          <circle cx="200" cy="200" r="96" stroke-width="5" opacity=".28"
-                  stroke-dasharray="70 533" stroke-dashoffset="-301" stroke-linecap="round"/>
-        </g>
-        <circle cx="200" cy="200" r="78" stroke-width="1" opacity=".35"/>
-        <circle cx="200" cy="200" r="62" stroke-width="1.4" opacity=".6"
-                stroke-dasharray="3 7"/>
-      </g>
-      <text x="200" y="196" text-anchor="middle" font-size="30" font-weight="700"
-            letter-spacing="8" fill="#141414">KOSA</text>
-      <text x="200" y="222" text-anchor="middle" font-size="10.5"
-            letter-spacing="3.5" fill="#6f6f6f">ONLINE</text>
-    </svg>
-    <div class="saudacao" id="saudacao">Olá, Arthur</div>
-    <div class="relogio" id="relogio">--:--:--</div>
-    <div class="data" id="data"></div>
-    <div class="estado" id="estado">carregando sistemas</div>
-  </section>
+  <svg class="reator" viewBox="0 0 400 400" role="img" aria-label="Núcleo da KOSA">
+    <defs>
+      <radialGradient id="disco" cx="50%" cy="42%" r="65%">
+        <stop offset="0%" stop-color="#ffffff"/>
+        <stop offset="100%" stop-color="#efefeb"/>
+      </radialGradient>
+    </defs>
+    <circle cx="200" cy="200" r="196" fill="none" stroke="#161616" stroke-width="1" opacity=".14"/>
+    <g class="gira" fill="none" stroke="#161616">
+      <circle cx="200" cy="200" r="182" stroke-width="7" opacity=".10" stroke-dasharray="1.5 12.2"/>
+      <circle cx="200" cy="200" r="166" stroke-width="1.6" opacity=".5"
+              stroke-dasharray="210 833" stroke-linecap="round"/>
+      <circle cx="200" cy="200" r="166" stroke-width="1.6" opacity=".22"
+              stroke-dasharray="120 923" stroke-dashoffset="-420" stroke-linecap="round"/>
+    </g>
+    <g class="gira-r" fill="none" stroke="#161616">
+      <circle cx="200" cy="200" r="142" stroke-width="26" opacity=".055"
+              stroke-dasharray="300 592"/>
+      <circle cx="200" cy="200" r="122" stroke-width="1" opacity=".32" stroke-dasharray="2.5 8"/>
+    </g>
+    <circle cx="200" cy="200" r="104" fill="url(#disco)" stroke="#161616"
+            stroke-width="1" stroke-opacity=".16"/>
+    <g class="orbita" fill="none" stroke="#161616">
+      <circle cx="200" cy="200" r="104" stroke-width="4.5" opacity=".9"
+              stroke-dasharray="86 567" stroke-linecap="round"/>
+      <circle cx="200" cy="200" r="104" stroke-width="4.5" opacity=".22"
+              stroke-dasharray="86 567" stroke-dashoffset="-326" stroke-linecap="round"/>
+    </g>
+    <circle cx="200" cy="200" r="80" fill="none" stroke="#161616" stroke-width="1"
+            stroke-opacity=".28" stroke-dasharray="2 7"/>
+    <text x="203" y="197" text-anchor="middle" font-size="31" font-weight="700"
+          letter-spacing="9" fill="#161616">KOSA</text>
+    <text x="201" y="223" text-anchor="middle" font-size="10"
+          letter-spacing="4.5" fill="#8a8a86">ONLINE</text>
+  </svg>
 
-  <section class="painel conversa">
-    <h2>Conversa</h2>
-    <div id="log"></div>
-    <form id="form">
-      <input id="inp" placeholder="Dá uma ordem, Arthur..." autocomplete="off">
-      <button type="submit">Enviar</button>
-    </form>
-  </section>
-</div>
+  <div class="saudacao" id="saudacao">Olá, Arthur</div>
+  <div class="relogio" id="relogio">--:--:--</div>
+  <div class="data" id="data"></div>
+  <div class="estado" id="estado">carregando sistemas</div>
 
-<footer>
-  A KOSA roda 100% no seu navegador: memória, raciocínio em etapas e
-  conhecimento pesquisável. API no navegador:
-  <code>KosaAPI.chat("que horas são?")</code>.
-  O cérebro pré-treinado grande (1,9 GB) só existe na versão com servidor —
-  o GitHub Pages serve arquivos, não executa servidor.
-</footer>
+  <div class="atalhos">
+    <button data-frase="quem é você?">Quem é você?</button>
+    <button data-frase="status">Status</button>
+    <button data-frase="quanto é 1457 dividido por 432?">1457 ÷ 432</button>
+    <button data-frase="conta uma piada">Piada</button>
+  </div>
+
+  <div id="log"></div>
+  <form id="form">
+    <input id="inp" placeholder="Dá uma ordem, Arthur..." autocomplete="off">
+    <button type="submit">Enviar</button>
+  </form>
+
+  <div class="rodape">
+    <b>316.568</b> pesos · <b>24</b> intenções · <b>12.768</b> frases ·
+    benchmark <b>54/54</b> · <span id="qtd-fatos">memória vazia</span><br>
+    Roda 100% no seu navegador · API: KosaAPI.chat("que horas são?")
+  </div>
+</main>
 
 <script src="jarvis.js"></script>
 <script src="sistema.js"></script>
 <script>
   var log = document.getElementById('log');
   var inp = document.getElementById('inp');
-  var grade = document.getElementById('grade');
+  var palco = document.getElementById('palco');
   var estado = document.getElementById('estado');
 
   function add(text, cls, meta) {
@@ -237,17 +172,15 @@
       qtd = Object.keys(fatos).length;
     } catch (e) {}
     document.getElementById('qtd-fatos').textContent =
+      qtd === 0 ? 'memória vazia' :
       qtd === 1 ? '1 fato guardado' : qtd + ' fatos guardados';
-    document.getElementById('barra-memoria').style.width =
-      Math.min(100, 6 + qtd * 12) + '%';
   }
   function relogio() {
     var agora = new Date();
     var h = agora.getHours();
     document.getElementById('saudacao').textContent =
       (h < 6 ? 'Boa madrugada' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite') + ', Arthur';
-    document.getElementById('relogio').textContent =
-      agora.toLocaleTimeString('pt-BR');
+    document.getElementById('relogio').textContent = agora.toLocaleTimeString('pt-BR');
     document.getElementById('data').textContent =
       agora.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   }
@@ -257,7 +190,7 @@
 
   function perguntar(text) {
     add(text, 'user');
-    grade.classList.add('pensando');
+    palco.classList.add('pensando');
     estado.textContent = 'processando';
     KosaAPI.ready.then(function () {
       var r = KosaAPI.chat(text);
@@ -267,7 +200,7 @@
     }).catch(function () {
       add('Não consegui carregar os modelos. Eles precisam estar na mesma pasta desta página.', 'bot');
     }).then(function () {
-      grade.classList.remove('pensando');
+      palco.classList.remove('pensando');
       estado.textContent = 'aguardando ordens';
     });
   }
@@ -275,7 +208,7 @@
   KosaAPI.ready.then(function () {
     document.getElementById('status-topo').textContent = 'sistemas online';
     estado.textContent = 'aguardando ordens';
-    add('KOSA online, Arthur. Memória, ferramentas e conhecimento carregados. Dá uma ordem.', 'bot');
+    add('KOSA online, Arthur. Dá uma ordem.', 'bot');
   }).catch(function () {
     document.getElementById('status-topo').textContent = 'falha ao carregar';
     estado.textContent = 'offline';
