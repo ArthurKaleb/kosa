@@ -303,7 +303,7 @@
   function responder(texto, meta) {
     add(texto, 'bot', meta);
     mostrarEmLinha(texto);
-    if (escutando && typeof falar === 'function') falar(texto);
+    if (typeof falar === 'function') falar(texto);
   }
   function atualizarMemoria() {
     var qtd = 0;
@@ -377,29 +377,44 @@
       if (t) t.textContent = falando ? 'KOSA falando' : escutando ? 'escutando' : 'mutado';
     }
   }
+  var vozLiberada = false;
+  document.addEventListener('pointerdown', function () { vozLiberada = true; }, true);
+  document.addEventListener('keydown', function () { vozLiberada = true; }, true);
+  if ('speechSynthesis' in window) {
+    speechSynthesis.getVoices();
+    speechSynthesis.onvoiceschanged = function () { speechSynthesis.getVoices(); };
+  }
   function falar(texto) {
-    if (!('speechSynthesis' in window)) return;
+    if (!('speechSynthesis' in window) || !vozLiberada) return;
     speechSynthesis.cancel();
-    var fala = new SpeechSynthesisUtterance(texto);
-    fala.lang = 'pt-BR';
-    fala.rate = 1.02;
+    speechSynthesis.resume();
+    // frases curtas: o Chrome trava em falas longas de uma vez
+    var frases = String(texto).match(/[^.!?…]+[.!?…]*/g) || [texto];
     var vozes = speechSynthesis.getVoices().filter(function (v) {
       return v.lang && v.lang.toLowerCase().indexOf('pt') === 0;
     });
-    if (vozes.length) fala.voice = vozes[0];
-    fala.onstart = function () {
-      falando = true;
-      estado.textContent = 'falando';
-      if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
-      atualizarBolha();
-    };
-    fala.onend = fala.onerror = function () {
-      falando = false;
-      estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
-      atualizarBolha();
-      ligarReconhecimento();
-    };
-    speechSynthesis.speak(fala);
+    falando = true;
+    estado.textContent = 'falando';
+    if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
+    atualizarBolha();
+    var restantes = frases.length;
+    frases.forEach(function (frase) {
+      var fala = new SpeechSynthesisUtterance(frase.trim());
+      fala.lang = 'pt-BR';
+      fala.rate = 1.02;
+      fala.volume = 1;
+      if (vozes.length) fala.voice = vozes[0];
+      fala.onend = fala.onerror = function () {
+        restantes--;
+        if (restantes <= 0) {
+          falando = false;
+          estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
+          atualizarBolha();
+          ligarReconhecimento();
+        }
+      };
+      speechSynthesis.speak(fala);
+    });
   }
   function ligarReconhecimento() {
     if (!escutando || falando || !reconhecimento) return;
