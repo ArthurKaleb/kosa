@@ -140,12 +140,6 @@
       </div>
       <div class="estado" id="estado">carregando sistemas</div>
 
-      <div class="atalhos">
-        <button data-frase="quem é você?">Quem é você?</button>
-        <button data-frase="status">Status</button>
-        <button data-frase="quanto é 1457 dividido por 432?">1457 ÷ 432</button>
-        <button data-frase="conta uma piada">Piada</button>
-      </div>
 
       <div id="log"></div>
       <form id="form">
@@ -250,9 +244,6 @@
     if (!text) return;
     inp.value = '';
     perguntar(text);
-  });
-  document.querySelectorAll('.atalhos button').forEach(function (b) {
-    b.addEventListener('click', function () { perguntar(b.dataset.frase); });
   });
 </script>
 </body>
