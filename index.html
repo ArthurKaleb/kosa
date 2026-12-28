@@ -238,7 +238,7 @@
     </aside>
   </div>
 </div>
-<div class="versao" id="versao">v1.9</div>
+<div class="versao" id="versao">v2.0</div>
 <button class="botao-flutuar" id="botao-flutuar" title="Bolinha flutuante sobre outras janelas">flutuar</button>
 <button class="bolha-mic mutado" id="bolha-mic" aria-label="Microfone da KOSA" title="Clique para a KOSA escutar; clique de novo para mutar">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -409,8 +409,50 @@
     var iguais = palavras.filter(function (w) { return falado.indexOf(w) >= 0; }).length;
     return iguais / palavras.length >= 0.7;
   }
-  function falarAudio(texto) {
+  // Gerenciador de fala à prova de travamento (v2.0):
+  // um token por fala; watchdog global e por trecho; reserva única (Google)
+  // enquanto a Faber carrega; Faber falhando 2x desliga na sessão.
+  var falaToken = 0;
+  var audioAtual = null;
+  var watchdog = null;
+  function pararSons() {
+    if (audioAtual) { try { audioAtual.pause(); } catch (e) {} audioAtual = null; }
+    if (typeof faberAudio !== 'undefined' && faberAudio) {
+      try { faberAudio.pause(); } catch (e) {} faberAudio = null;
+    }
+    if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
+  }
+  function encerrarFala(token) {
+    if (token !== falaToken) return;
+    if (watchdog) { clearTimeout(watchdog); watchdog = null; }
+    falando = false;
+    fimDaFala = Date.now();
+    estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
+    atualizarBolha();
+    setTimeout(ligarReconhecimento, 800);
+  }
+  function armarWatchdog(token, texto) {
+    if (watchdog) clearTimeout(watchdog);
+    var limite = Math.min(100000, 25000 + String(texto).length * 140);
+    watchdog = setTimeout(function () {
+      if (token !== falaToken) return;
+      pararSons();
+      encerrarFala(token);
+    }, limite);
+  }
+  function iniciarFala(texto) {
+    var token = ++falaToken;
     ultimaFala = texto;
+    falando = true;
+    estado.textContent = 'falando';
+    if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
+    atualizarBolha();
+    armarWatchdog(token, texto);
+    return token;
+  }
+  // Reserva única e consistente: áudio do Google (Daniel saiu da cadeia,
+  // ele falhava em silêncio e a troca de vozes confundia).
+  function falarAudio(texto, token) {
     var trechos = [];
     var resto = String(texto);
     while (resto.length > 180) {
@@ -420,96 +462,48 @@
       resto = resto.slice(corte).trim();
     }
     if (resto) trechos.push(resto);
-    falando = true;
-    estado.textContent = 'falando';
-    if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
-    atualizarBolha();
     var i = 0;
     function proximo() {
-      if (i >= trechos.length) {
-        falando = false;
-        fimDaFala = Date.now();
-        estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
-        atualizarBolha();
-        setTimeout(ligarReconhecimento, 800);
-        return;
-      }
+      if (token !== falaToken) return;
+      if (i >= trechos.length) { encerrarFala(token); return; }
+      var trecho = trechos[i++];
       var audio = new Audio('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=pt-BR&q=' +
-        encodeURIComponent(trechos[i]));
-      i++;
+        encodeURIComponent(trecho));
+      audioAtual = audio;
       audio.playbackRate = 1.15;
-      audio.onended = proximo;
-      audio.onerror = proximo;
-      audio.play().catch(proximo);
+      var avancou = false;
+      var prazo = setTimeout(avancar, 15000);
+      function avancar() {
+        if (avancou) return;
+        avancou = true;
+        clearTimeout(prazo);
+        try { audio.pause(); } catch (e) {}
+        proximo();
+      }
+      audio.onended = avancar;
+      audio.onerror = avancar;
+      audio.play().catch(avancar);
     }
     proximo();
   }
-  function falarReserva(texto) {
-    if (!('speechSynthesis' in window)) { falarAudio(texto); return; }
-    if (!vozLiberada) return;
-    ultimaFala = texto;
-    if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
-    // frases curtas: o Chrome trava em falas longas de uma vez
-    var frases = String(texto).match(/[^.!?…]+[.!?…]*/g) || [texto];
-    var todasVozes = speechSynthesis.getVoices();
-    var vozes = todasVozes.filter(function (v) {
-      return v.name && v.name.toLowerCase().indexOf('daniel') >= 0;
-    });
-    if (!vozes.length) { falarAudio(texto); return; }
-    falando = true;
-    estado.textContent = 'falando';
-    if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
-    atualizarBolha();
-    var comecou = false;
-    setTimeout(function () {
-      if (!comecou && falando) {
-        speechSynthesis.cancel();
-        falarAudio(texto);
-      }
-    }, 900);
-    var restantes = frases.length;
-    frases.forEach(function (frase) {
-      var fala = new SpeechSynthesisUtterance(frase.trim());
-      fala.lang = 'pt-BR';
-      fala.rate = 1.18;
-      fala.pitch = 0.95;
-      fala.volume = 1;
-      if (vozes.length) fala.voice = vozes[0];
-      fala.onstart = function () { comecou = true; };
-      fala.onerror = function (evento) {
-        if (evento.error && evento.error !== 'interrupted' && evento.error !== 'canceled') {
-          estado.textContent = 'erro de voz: ' + evento.error;
-        }
-        restantes--;
-        if (restantes <= 0) {
-          falando = false;
-          atualizarBolha();
-          ligarReconhecimento();
-        }
-      };
-      fala.onend = function () {
-        restantes--;
-        if (restantes <= 0) {
-          falando = false;
-          fimDaFala = Date.now();
-          estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
-          atualizarBolha();
-          setTimeout(ligarReconhecimento, 800);
-        }
-      };
-      setTimeout(function () { speechSynthesis.speak(fala); }, 60);
-    });
-  }
+  function falarReserva(texto, token) { falarAudio(texto, token); }
 
   // Voz principal: Faber (Piper neural pt-BR rodando no navegador).
-  // Enquanto o modelo carrega ou se falhar, usa a reserva (Daniel/Google).
   var faberSessao = null;
   var faberPronta = false;
   var faberCarregando = false;
   var faberAudio = null;
-  var faberToken = 0;
+  var faberFalhas = 0;
+  var faberDesligada = false;
+  function registrarFalhaFaber() {
+    faberFalhas++;
+    if (faberFalhas >= 2) {
+      faberDesligada = true;
+      faberPronta = false;
+    }
+  }
   function carregarFaber() {
-    if (faberPronta || faberCarregando) return;
+    if (faberPronta || faberCarregando || faberDesligada) return;
     faberCarregando = true;
     if (!falando && !escutando) estado.textContent = 'carregando voz';
     import('https://cdn.jsdelivr.net/npm/@mintplex-labs/piper-tts-web@1.0.5/+esm')
@@ -522,82 +516,99 @@
             piperWasm: 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize.wasm'
           }
         });
-        // aquece modelo + wasm em segundo plano (sem tocar som)
-        return faberSessao.predict('KOSA.');
+        return Promise.race([
+          faberSessao.predict('KOSA.'),
+          new Promise(function (_, reject) {
+            setTimeout(function () { reject(new Error('tempo esgotado')); }, 90000);
+          })
+        ]);
       })
       .then(function () {
         faberPronta = true;
         faberCarregando = false;
+        faberFalhas = 0;
         if (!falando) estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
       })
       .catch(function () {
         faberCarregando = false;
         faberPronta = false;
+        registrarFalhaFaber();
         if (!falando) estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
       });
   }
-  // pré-carrega após a primeira interação, sem travar a página
   document.addEventListener('pointerdown', function () { carregarFaber(); }, { once: true });
   document.addEventListener('keydown', function () { carregarFaber(); }, { once: true });
 
-  function falarFaber(texto) {
-    var token = ++faberToken;
-    ultimaFala = texto;
-    falando = true;
-    estado.textContent = 'falando';
-    if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
-    atualizarBolha();
-    // frases separadas: a primeira sai rápido, as próximas geram enquanto toca
+  function falarFaber(texto, token) {
     var frases = (String(texto).match(/[^.!?…]+[.!?…]*/g) || [texto])
       .map(function (f) { return f.trim(); }).filter(Boolean);
     var indice = 0;
     var proximaGeracao = null;
     function gerar(frase) {
-      return Promise.race([
+      var promessa = Promise.race([
         faberSessao.predict(frase),
         new Promise(function (_, reject) {
-          setTimeout(function () { reject(new Error('tempo esgotado')); }, 30000);
+          setTimeout(function () { reject(new Error('tempo esgotado')); }, 15000);
         })
       ]);
+      promessa.catch(function () {}); // evita rejeição solta se ninguém esperar
+      return promessa;
     }
-    function terminar() {
-      if (token !== faberToken) return;
-      falando = false;
-      fimDaFala = Date.now();
-      estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
-      atualizarBolha();
-      setTimeout(ligarReconhecimento, 800);
+    function falhar() {
+      if (token !== falaToken) return;
+      registrarFalhaFaber();
+      if (faberDesligada) faberPronta = false;
+      // fala o que ainda não foi dito pela reserva, sem repetir o começo
+      var restante = frases.slice(indice).join(' ');
+      if (restante) {
+        armarWatchdog(token, restante);
+        falarReserva(restante, token);
+      } else {
+        encerrarFala(token);
+      }
     }
     function tocar() {
-      if (token !== faberToken) return;
-      if (indice >= frases.length) { terminar(); return; }
+      if (token !== falaToken) return;
+      if (indice >= frases.length) { encerrarFala(token); return; }
       var geracao = proximaGeracao || gerar(frases[indice]);
       proximaGeracao = null;
       geracao.then(function (wav) {
-        if (token !== faberToken) return;
+        if (token !== falaToken) return;
         indice++;
         if (indice < frases.length) proximaGeracao = gerar(frases[indice]);
-        faberAudio = new Audio(URL.createObjectURL(wav));
-        faberAudio.playbackRate = 1.12;
-        faberAudio.onended = tocar;
-        faberAudio.onerror = tocar;
-        faberAudio.play().catch(tocar);
-      }).catch(function () {
-        if (token !== faberToken) return;
-        // Faber falhou: não fica muda, cai pra reserva
-        faberPronta = false;
-        falando = false;
-        falarReserva(texto);
-      });
+        var audio = new Audio(URL.createObjectURL(wav));
+        faberAudio = audio;
+        audioAtual = audio;
+        audio.playbackRate = 1.12;
+        var avancou = false;
+        var prazo = setTimeout(avancar, 30000);
+        function avancar() {
+          if (avancou) return;
+          avancou = true;
+          clearTimeout(prazo);
+          tocar();
+        }
+        audio.onloadedmetadata = function () {
+          if (isFinite(audio.duration) && audio.duration > 0) {
+            clearTimeout(prazo);
+            prazo = setTimeout(avancar, audio.duration / 1.12 * 1000 + 4000);
+          }
+        };
+        audio.onended = avancar;
+        audio.onerror = avancar;
+        audio.play().then(function () { faberFalhas = 0; }).catch(avancar);
+      }).catch(falhar);
     }
     tocar();
   }
 
   function falar(texto) {
     if (!vozLiberada) return;
-    if (faberPronta && faberSessao) { falarFaber(texto); return; }
+    pararSons();
+    var token = iniciarFala(texto);
+    if (faberPronta && faberSessao && !faberDesligada) { falarFaber(texto, token); return; }
     carregarFaber();
-    falarReserva(texto);
+    falarReserva(texto, token);
   }
   function ligarReconhecimento() {
     if (!escutando || falando || !reconhecimento) return;
@@ -614,7 +625,7 @@
         if (resultado.isFinal) {
           bolhaMic.classList.remove('ouvindo-fala');
           var dito = resultado[0].transcript.trim();
-          if (dito && !falando) perguntar(dito);
+          if (dito && !falando && !ehEco(dito)) perguntar(dito);
         } else {
           // começou a falar
           bolhaMic.classList.add('ouvindo-fala');
@@ -648,10 +659,11 @@
     } else {
       estado.textContent = 'microfone mutado';
       if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
-      speechSynthesis && speechSynthesis.cancel();
-      faberToken++;
-      if (faberAudio) { try { faberAudio.pause(); } catch (e) {} }
+      falaToken++;
+      if (watchdog) { clearTimeout(watchdog); watchdog = null; }
+      pararSons();
       falando = false;
+      fimDaFala = Date.now();
     }
     atualizarBolha();
   }
