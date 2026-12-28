@@ -238,7 +238,7 @@
     </aside>
   </div>
 </div>
-<div class="versao" id="versao">v1.8</div>
+<div class="versao" id="versao">v1.9</div>
 <button class="botao-flutuar" id="botao-flutuar" title="Bolinha flutuante sobre outras janelas">flutuar</button>
 <button class="bolha-mic mutado" id="bolha-mic" aria-label="Microfone da KOSA" title="Clique para a KOSA escutar; clique de novo para mutar">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -444,7 +444,7 @@
     }
     proximo();
   }
-  function falar(texto) {
+  function falarReserva(texto) {
     if (!('speechSynthesis' in window)) { falarAudio(texto); return; }
     if (!vozLiberada) return;
     ultimaFala = texto;
@@ -500,6 +500,105 @@
       setTimeout(function () { speechSynthesis.speak(fala); }, 60);
     });
   }
+
+  // Voz principal: Faber (Piper neural pt-BR rodando no navegador).
+  // Enquanto o modelo carrega ou se falhar, usa a reserva (Daniel/Google).
+  var faberSessao = null;
+  var faberPronta = false;
+  var faberCarregando = false;
+  var faberAudio = null;
+  var faberToken = 0;
+  function carregarFaber() {
+    if (faberPronta || faberCarregando) return;
+    faberCarregando = true;
+    if (!falando && !escutando) estado.textContent = 'carregando voz';
+    import('https://cdn.jsdelivr.net/npm/@mintplex-labs/piper-tts-web@1.0.5/+esm')
+      .then(function (tts) {
+        faberSessao = new tts.TtsSession({
+          voiceId: 'pt_BR-faber-medium',
+          wasmPaths: {
+            onnxWasm: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.27.0/dist/',
+            piperData: 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize.data',
+            piperWasm: 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize.wasm'
+          }
+        });
+        // aquece modelo + wasm em segundo plano (sem tocar som)
+        return faberSessao.predict('KOSA.');
+      })
+      .then(function () {
+        faberPronta = true;
+        faberCarregando = false;
+        if (!falando) estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
+      })
+      .catch(function () {
+        faberCarregando = false;
+        faberPronta = false;
+        if (!falando) estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
+      });
+  }
+  // pré-carrega após a primeira interação, sem travar a página
+  document.addEventListener('pointerdown', function () { carregarFaber(); }, { once: true });
+  document.addEventListener('keydown', function () { carregarFaber(); }, { once: true });
+
+  function falarFaber(texto) {
+    var token = ++faberToken;
+    ultimaFala = texto;
+    falando = true;
+    estado.textContent = 'falando';
+    if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
+    atualizarBolha();
+    // frases separadas: a primeira sai rápido, as próximas geram enquanto toca
+    var frases = (String(texto).match(/[^.!?…]+[.!?…]*/g) || [texto])
+      .map(function (f) { return f.trim(); }).filter(Boolean);
+    var indice = 0;
+    var proximaGeracao = null;
+    function gerar(frase) {
+      return Promise.race([
+        faberSessao.predict(frase),
+        new Promise(function (_, reject) {
+          setTimeout(function () { reject(new Error('tempo esgotado')); }, 30000);
+        })
+      ]);
+    }
+    function terminar() {
+      if (token !== faberToken) return;
+      falando = false;
+      fimDaFala = Date.now();
+      estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
+      atualizarBolha();
+      setTimeout(ligarReconhecimento, 800);
+    }
+    function tocar() {
+      if (token !== faberToken) return;
+      if (indice >= frases.length) { terminar(); return; }
+      var geracao = proximaGeracao || gerar(frases[indice]);
+      proximaGeracao = null;
+      geracao.then(function (wav) {
+        if (token !== faberToken) return;
+        indice++;
+        if (indice < frases.length) proximaGeracao = gerar(frases[indice]);
+        faberAudio = new Audio(URL.createObjectURL(wav));
+        faberAudio.playbackRate = 1.12;
+        faberAudio.onended = tocar;
+        faberAudio.onerror = tocar;
+        faberAudio.play().catch(tocar);
+      }).catch(function () {
+        if (token !== faberToken) return;
+        // Faber falhou: não fica muda, cai pra reserva
+        faberPronta = false;
+        falando = false;
+        falarReserva(texto);
+      });
+    }
+    tocar();
+  }
+
+  function falar(texto) {
+    if (!vozLiberada) return;
+    if (faberPronta && faberSessao) { falarFaber(texto); return; }
+    carregarFaber();
+    falarReserva(texto);
+  }
   function ligarReconhecimento() {
     if (!escutando || falando || !reconhecimento) return;
     try { reconhecimento.start(); } catch (e) {}
@@ -550,6 +649,8 @@
       estado.textContent = 'microfone mutado';
       if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
       speechSynthesis && speechSynthesis.cancel();
+      faberToken++;
+      if (faberAudio) { try { faberAudio.pause(); } catch (e) {} }
       falando = false;
     }
     atualizarBolha();
