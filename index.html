@@ -238,7 +238,7 @@
     </aside>
   </div>
 </div>
-<div class="versao" id="versao">v1.6</div>
+<div class="versao" id="versao">v1.7</div>
 <button class="botao-flutuar" id="botao-flutuar" title="Bolinha flutuante sobre outras janelas">flutuar</button>
 <button class="bolha-mic mutado" id="bolha-mic" aria-label="Microfone da KOSA" title="Clique para a KOSA escutar; clique de novo para mutar">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -437,11 +437,6 @@
       var audio = new Audio('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=pt-BR&q=' +
         encodeURIComponent(trechos[i]));
       i++;
-      // voz mais grave e masculina: desacelera sem preservar o tom
-      audio.playbackRate = 0.84;
-      audio.preservesPitch = false;
-      audio.mozPreservesPitch = false;
-      audio.webkitPreservesPitch = false;
       audio.onended = proximo;
       audio.onerror = proximo;
       audio.play().catch(proximo);
@@ -451,15 +446,15 @@
   function falar(texto) {
     if (!('speechSynthesis' in window)) { falarAudio(texto); return; }
     if (!vozLiberada) return;
-    falarAudio(texto); return;
+    ultimaFala = texto;
     if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
     // frases curtas: o Chrome trava em falas longas de uma vez
     var frases = String(texto).match(/[^.!?…]+[.!?…]*/g) || [texto];
     var todasVozes = speechSynthesis.getVoices();
     var vozes = todasVozes.filter(function (v) {
-      return v.lang && v.lang.toLowerCase().indexOf('pt') === 0;
+      return v.name && v.name.toLowerCase().indexOf('daniel') >= 0;
     });
-    if (!vozes.length) vozes = todasVozes;
+    if (!vozes.length) { falarAudio(texto); return; }
     falando = true;
     estado.textContent = 'falando';
     if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
@@ -475,7 +470,8 @@
     frases.forEach(function (frase) {
       var fala = new SpeechSynthesisUtterance(frase.trim());
       fala.lang = 'pt-BR';
-      fala.rate = 1.02;
+      fala.rate = 1.0;
+      fala.pitch = 0.95;
       fala.volume = 1;
       if (vozes.length) fala.voice = vozes[0];
       fala.onstart = function () { comecou = true; };
@@ -494,9 +490,10 @@
         restantes--;
         if (restantes <= 0) {
           falando = false;
+          fimDaFala = Date.now();
           estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
           atualizarBolha();
-          ligarReconhecimento();
+          setTimeout(ligarReconhecimento, 800);
         }
       };
       setTimeout(function () { speechSynthesis.speak(fala); }, 60);
