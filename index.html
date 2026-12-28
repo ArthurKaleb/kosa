@@ -238,7 +238,7 @@
     </aside>
   </div>
 </div>
-<div class="versao" id="versao">v1.4</div>
+<div class="versao" id="versao">v1.5</div>
 <button class="botao-flutuar" id="botao-flutuar" title="Bolinha flutuante sobre outras janelas">flutuar</button>
 <button class="bolha-mic mutado" id="bolha-mic" aria-label="Microfone da KOSA" title="Clique para a KOSA escutar; clique de novo para mutar">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -393,7 +393,24 @@
   }
 
   // Voz reserva: áudio gerado na hora (se a voz do navegador não sair)
+  var ultimaFala = '';
+  var fimDaFala = 0;
+  function normalizar(t) {
+    return String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function ehEco(frase) {
+    if (Date.now() - fimDaFala < 1500) return true;
+    var ouvido = normalizar(frase), falado = normalizar(ultimaFala);
+    if (!ouvido || !falado) return false;
+    if (falado.indexOf(ouvido) >= 0 || ouvido.indexOf(falado) >= 0) return true;
+    var palavras = ouvido.split(' ').filter(function (w) { return w.length > 2; });
+    if (!palavras.length) return false;
+    var iguais = palavras.filter(function (w) { return falado.indexOf(w) >= 0; }).length;
+    return iguais / palavras.length >= 0.7;
+  }
   function falarAudio(texto) {
+    ultimaFala = texto;
     var trechos = [];
     var resto = String(texto);
     while (resto.length > 180) {
@@ -411,9 +428,10 @@
     function proximo() {
       if (i >= trechos.length) {
         falando = false;
+        fimDaFala = Date.now();
         estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
         atualizarBolha();
-        ligarReconhecimento();
+        setTimeout(ligarReconhecimento, 800);
         return;
       }
       var audio = new Audio('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=pt-BR&q=' +
