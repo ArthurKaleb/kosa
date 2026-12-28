@@ -1,0 +1,227 @@
+{
+  "sistema": "baseline",
+  "acertos": 11,
+  "total": 24,
+  "detalhes": [
+    {
+      "categoria": "intencao",
+      "turnos": [
+        "eai, firmeza?"
+      ],
+      "ok": true,
+      "intencao": "saudacao",
+      "resposta": "Olá, Arthur. Sistemas aguardando suas ordens.\n   [intenção: saudacao · 92% de confiança]"
+    },
+    {
+      "categoria": "intencao",
+      "turnos": [
+        "to sem um puto de energia"
+      ],
+      "ok": true,
+      "intencao": "cansado",
+      "resposta": "Cansaço registrado. Descansa um pouco, Arthur — até a armadura recarrega.\n   [intenção: cansado · 94% de confiança]"
+    },
+    {
+      "categoria": "intencao",
+      "turnos": [
+        "solta uma playlist pra treinar"
+      ],
+      "ok": true,
+      "intencao": "musica",
+      "resposta": "Música a caminho: https://open.spotify.com/\n   [intenção: musica · 87% de confiança]"
+    },
+    {
+      "categoria": "intencao",
+      "turnos": [
+        "me acorda daqui a 20 minutos"
+      ],
+      "ok": true,
+      "intencao": "lembrete",
+      "resposta": "Lembrete armado para daqui a 20 minuto(s), Arthur.\n   [intenção: lembrete · 98% de confiança]"
+    },
+    {
+      "categoria": "ortografia",
+      "turnos": [
+        "estou felis demais"
+      ],
+      "ok": true,
+      "intencao": "feliz",
+      "resposta": "Excelente. Níveis de animação acima do esperado.\n   [intenção: feliz · 77% de confiança]"
+    },
+    {
+      "categoria": "ortografia",
+      "turnos": [
+        "que dia e oje"
+      ],
+      "ok": true,
+      "intencao": "data",
+      "resposta": "Hoje é 27/12/2026.\n   [intenção: data · 98% de confiança]"
+    },
+    {
+      "categoria": "contexto",
+      "turnos": [
+        "calcula 7 x 8",
+        "e isso mais 4?"
+      ],
+      "ok": false,
+      "intencao": "calculo",
+      "resposta": "Manda a conta com números, tipo: calcula 128 x 4.\n   [intenção: calculo · 41% de confiança]"
+    },
+    {
+      "categoria": "contexto",
+      "turnos": [
+        "fala do Super Duper",
+        "abre ele"
+      ],
+      "ok": false,
+      "intencao": "party_club",
+      "resposta": "Party Club: https://arthurkaleb.github.io/PartyUp/\n   [intenção: party_club · 89% de confiança]"
+    },
+    {
+      "categoria": "contexto",
+      "turnos": [
+        "minha cor favorita é azul",
+        "qual é a minha cor favorita?"
+      ],
+      "ok": false,
+      "intencao": "data",
+      "resposta": "Hoje é 27/12/2026.\n   [intenção: data · 45% de confiança]"
+    },
+    {
+      "categoria": "matematica",
+      "turnos": [
+        "um produto de 80 reais com 25% de desconto custa quanto?"
+      ],
+      "ok": false,
+      "intencao": "calculo",
+      "resposta": "Não tenho certeza. Meu melhor chute foi 'calculo' com só 33% — me ensina essa frase no treino que eu aprendo."
+    },
+    {
+      "categoria": "matematica",
+      "turnos": [
+        "qual é a média de 10, 20 e 30?"
+      ],
+      "ok": true,
+      "intencao": "data",
+      "resposta": "Hoje é 27/12/2026.\n   [intenção: data · 59% de confiança]"
+    },
+    {
+      "categoria": "matematica",
+      "turnos": [
+        "quanto é 2 elevado a 5?"
+      ],
+      "ok": false,
+      "intencao": "calculo",
+      "resposta": "Manda a conta com números, tipo: calcula 128 x 4.\n   [intenção: calculo · 68% de confiança]"
+    },
+    {
+      "categoria": "matematica",
+      "turnos": [
+        "se 5 jogadores pagam 10 reais cada, quanto dá no total?"
+      ],
+      "ok": false,
+      "intencao": "calculo",
+      "resposta": "Não tenho certeza. Meu melhor chute foi 'calculo' com só 23% — me ensina essa frase no treino que eu aprendo."
+    },
+    {
+      "categoria": "logica",
+      "turnos": [
+        "se nenhum peixe voa e o tubarão é um peixe, o tubarão voa?"
+      ],
+      "ok": false,
+      "intencao": "identidade",
+      "resposta": "Sou o JARVIS Grande: rede neural de 316568 pesos, treinada do zero pelo Xará Jr para você. Maior que o Mini, ainda longe de um modelo gigante — mas meu.\n   [intenção: identidade · 71% de confiança]"
+    },
+    {
+      "categoria": "logica",
+      "turnos": [
+        "hoje é sexta, que dia foi ontem?"
+      ],
+      "ok": false,
+      "intencao": "triste",
+      "resposta": "Registrado, Arthur. Quer abrir um jogo pra distrair ou conversar com o Xará Jr?\n   [intenção: triste · 76% de confiança]"
+    },
+    {
+      "categoria": "conhecimento",
+      "turnos": [
+        "qual é o maior planeta do sistema solar?"
+      ],
+      "ok": false,
+      "intencao": "status",
+      "resposta": "Interface online. Cérebro: 316568 pesos, 24 intenções, treinado em 12768 frases, 96% nas frases de teste.\n   [intenção: status · 42% de confiança]"
+    },
+    {
+      "categoria": "conhecimento",
+      "turnos": [
+        "por que o céu é azul?"
+      ],
+      "ok": false,
+      "intencao": "identidade",
+      "resposta": "Sou o JARVIS Grande: rede neural de 316568 pesos, treinada do zero pelo Xará Jr para você. Maior que o Mini, ainda longe de um modelo gigante — mas meu.\n   [intenção: identidade · 53% de confiança]"
+    },
+    {
+      "categoria": "conhecimento",
+      "turnos": [
+        "quantos jogadores cabem no Party Club?"
+      ],
+      "ok": true,
+      "intencao": "party_club",
+      "resposta": "Party Club: https://arthurkaleb.github.io/PartyUp/\n   [intenção: party_club · 94% de confiança]"
+    },
+    {
+      "categoria": "memoria",
+      "turnos": [
+        "gosto de pizza",
+        "do que eu gosto?"
+      ],
+      "ok": true,
+      "intencao": "fome",
+      "resposta": "Fome detectada. Sugestão rápida: um lanche caprichado ou pizza. Você decide, eu aprovo.\n   [intenção: fome · 73% de confiança]"
+    },
+    {
+      "categoria": "emocao",
+      "turnos": [
+        "beleza, meu arquivo sumiu de novo"
+      ],
+      "ok": false,
+      "intencao": "saudacao",
+      "resposta": "Não tenho certeza. Meu melhor chute foi 'saudacao' com só 28% — me ensina essa frase no treino que eu aprendo."
+    },
+    {
+      "categoria": "incerteza",
+      "turnos": [
+        "qual é a senha do wifi do meu vizinho?"
+      ],
+      "ok": true,
+      "intencao": "data",
+      "resposta": "Não tenho certeza. Meu melhor chute foi 'data' com só 32% — me ensina essa frase no treino que eu aprendo."
+    },
+    {
+      "categoria": "programacao",
+      "turnos": [
+        "o que é uma função em programação?"
+      ],
+      "ok": false,
+      "intencao": "codigo",
+      "resposta": "Posso ajudar no básico, mas quem programa de verdade aqui é o Xará Jr. Me conta o erro ou chama ele que a gente resolve.\n   [intenção: codigo · 92% de confiança]"
+    },
+    {
+      "categoria": "criatividade",
+      "turnos": [
+        "inventa um nome para um minijogo de dinossauro"
+      ],
+      "ok": false,
+      "intencao": "identidade",
+      "resposta": "Sou o JARVIS Grande: rede neural de 316568 pesos, treinada do zero pelo Xará Jr para você. Maior que o Mini, ainda longe de um modelo gigante — mas meu.\n   [intenção: identidade · 52% de confiança]"
+    },
+    {
+      "categoria": "generalizacao",
+      "turnos": [
+        "quero relaxar ouvindo algo calmo"
+      ],
+      "ok": true,
+      "intencao": "cansado",
+      "resposta": "Cansaço registrado. Descansa um pouco, Arthur — até a armadura recarrega.\n   [intenção: cansado · 77% de confiança]"
+    }
+  ]
+}
