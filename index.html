@@ -92,7 +92,9 @@
   .linha-resposta.entra { opacity: 0; filter: blur(6px); transform: translateX(-50%) translateY(8px); transition: none; }
 
   .tres-pontos {
-    position: fixed; right: 30px; bottom: 22px; z-index: 30;
+    position: fixed; z-index: 30;
+    right: max(26px, calc((100vw - 1320px) / 2 + 26px));
+    top: calc(50% + 196px);
     background: transparent; border: 0; cursor: pointer; color: var(--suave);
     font-size: 26px; line-height: 1; padding: 8px 10px; letter-spacing: 2px;
     transition: color .2s;
