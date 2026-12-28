@@ -6,41 +6,49 @@
 <title>KOSA — IA própria do Arthur</title>
 <style>
   * { box-sizing: border-box; }
-  :root { --tinta: #161616; --suave: #6e6e68; --linha: #e8e8e4; }
+  :root { --tinta: #161616; --suave: #7c7c76; --linha: #e6e6e1; }
   body {
     margin: 0; min-height: 100vh; color: var(--tinta);
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-    background: radial-gradient(760px 460px at 50% 0%, #ffffff 0%, #f6f6f3 70%);
+    background: radial-gradient(820px 480px at 50% 0%, #ffffff 0%, #f6f6f3 72%);
   }
-  main { max-width: 680px; margin: 0 auto; padding: 34px 20px 40px; text-align: center; }
+  .palco { position: relative; max-width: 1320px; margin: 0 auto; padding: 30px 36px 44px; }
 
-  .topo {
-    display: flex; justify-content: space-between; align-items: center;
-    font-size: 11px; letter-spacing: .3em; text-transform: uppercase; color: var(--suave);
-  }
-  .topo .marca { color: var(--tinta); font-weight: 700; }
+  .canto-hora { position: absolute; top: 30px; right: 36px; text-align: right; }
+  .canto-hora .hora { font-size: 26px; font-weight: 600; letter-spacing: .12em;
+    font-variant-numeric: tabular-nums; }
+  .canto-hora .data { color: var(--suave); font-size: 13px; margin-top: 3px; }
+  .canto-status { position: absolute; top: 34px; left: 36px; font-size: 11px;
+    letter-spacing: .3em; text-transform: uppercase; color: var(--suave); }
   .ponto { display: inline-block; width: 6px; height: 6px; border-radius: 50%;
-    background: var(--tinta); margin-right: 7px; vertical-align: 1px;
+    background: var(--tinta); margin-right: 8px; vertical-align: 1px;
     animation: pulsa 2.6s ease-in-out infinite; }
   @keyframes pulsa { 0%,100% { opacity: 1; } 50% { opacity: .2; } }
 
-  .reator { width: min(300px, 74vw); height: auto; margin: 44px auto 6px; display: block;
-    filter: drop-shadow(0 18px 28px rgba(22,22,22,.08)); }
-  .reator .gira { transform-origin: 200px 200px; animation: gira 60s linear infinite; }
-  .reator .gira-r { transform-origin: 200px 200px; animation: gira-r 42s linear infinite; }
-  .reator .orbita { transform-origin: 200px 200px; animation: gira 18s linear infinite; }
-  .pensando .reator .orbita { animation-duration: 2s; }
-  .pensando .reator .gira-r { animation-duration: 6s; }
-  @keyframes gira { to { transform: rotate(360deg); } }
-  @keyframes gira-r { to { transform: rotate(-360deg); } }
+  .grade {
+    display: grid; grid-template-columns: 210px 1fr 210px; gap: 36px;
+    align-items: start; margin-top: 92px;
+  }
+  .lado { font-size: 14px; }
+  .lado h2 { margin: 0 0 16px; font-size: 11px; letter-spacing: .3em;
+    text-transform: uppercase; color: var(--suave); font-weight: 600; }
+  .lado .item { padding: 9px 0; border-bottom: 1px solid var(--linha); }
+  .lado .item:last-child { border-bottom: 0; }
+  .lado .rotulo { display: block; color: var(--suave); font-size: 12px; margin-bottom: 2px; }
+  .lado .valor { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .lado.dir { text-align: right; }
+  .barra { height: 3px; border-radius: 99px; background: var(--linha); margin-top: 8px; overflow: hidden; }
+  .barra i { display: block; height: 100%; background: var(--tinta); border-radius: 99px; }
+  .lado.dir .barra i { margin-left: auto; }
 
-  .saudacao { font-size: clamp(30px, 6vw, 42px); font-weight: 650; letter-spacing: -.015em; margin: 10px 0 6px; }
-  .relogio { font-size: 17px; color: var(--suave); letter-spacing: .34em; font-variant-numeric: tabular-nums; }
-  .data { color: var(--suave); font-size: 13.5px; margin-top: 5px; }
-  .estado { margin-top: 18px; font-size: 11px; letter-spacing: .3em;
+  .centro { text-align: center; }
+  .nome { font-size: clamp(52px, 9vw, 92px); font-weight: 700; letter-spacing: .32em;
+    text-indent: .32em; line-height: 1; margin: 26px 0 14px; }
+  .saudacao { font-size: clamp(24px, 4vw, 36px); font-weight: 600; letter-spacing: -.01em; }
+  .estado { margin-top: 16px; font-size: 11px; letter-spacing: .3em;
     text-transform: uppercase; color: var(--suave); }
 
-  .atalhos { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 30px 0 4px; }
+  .atalhos { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 34px 0 4px; }
   .atalhos button {
     font: inherit; font-size: 13px; padding: 8px 15px; cursor: pointer;
     background: transparent; color: #444; border: 1px solid #d9d9d4; border-radius: 99px;
@@ -49,8 +57,9 @@
   .atalhos button:hover { background: var(--tinta); border-color: var(--tinta); color: #fff; }
 
   #log {
-    margin-top: 26px; text-align: left; display: flex; flex-direction: column; gap: 8px;
-    max-height: 46vh; overflow-y: auto; padding: 2px;
+    margin: 26px auto 0; max-width: 620px; text-align: left;
+    display: flex; flex-direction: column; gap: 8px;
+    max-height: 42vh; overflow-y: auto; padding: 2px;
   }
   .msg { max-width: 88%; padding: 11px 16px; border-radius: 20px; line-height: 1.5;
     white-space: pre-wrap; font-size: 15px; }
@@ -59,7 +68,7 @@
   .user { align-self: flex-end; background: var(--tinta); color: #fff; border-bottom-right-radius: 7px; }
   .meta { font-size: 11px; color: var(--suave); margin-top: 5px; }
 
-  form { display: flex; gap: 8px; margin-top: 16px; }
+  form { display: flex; gap: 8px; margin: 16px auto 0; max-width: 620px; }
   input {
     flex: 1; min-width: 0; padding: 15px 20px; font: inherit; color: var(--tinta);
     background: #fff; border: 1px solid #d9d9d4; border-radius: 99px; outline: none;
@@ -72,84 +81,74 @@
   }
   form button:hover { background: #333; }
 
-  .rodape { margin-top: 34px; color: var(--suave); font-size: 12.5px; line-height: 1.9; }
-  .rodape b { color: #555; font-weight: 600; }
+  @media (max-width: 900px) {
+    .palco { padding: 24px 20px 36px; }
+    .canto-hora { right: 20px; top: 24px; }
+    .canto-status { left: 20px; top: 28px; }
+    .grade { grid-template-columns: 1fr 1fr; margin-top: 84px; }
+    .centro { grid-column: 1 / -1; order: -1; }
+  }
 </style>
 </head>
 <body>
-<main id="palco">
-  <div class="topo">
-    <div class="marca">K O S A</div>
-    <div><span class="ponto"></span><span id="status-topo">inicializando</span></div>
+<div class="palco">
+  <div class="canto-status"><span class="ponto"></span><span id="status-topo">inicializando</span></div>
+  <div class="canto-hora">
+    <div class="hora" id="relogio">--:--:--</div>
+    <div class="data" id="data"></div>
   </div>
 
-  <svg class="reator" viewBox="0 0 400 400" role="img" aria-label="Núcleo da KOSA">
-    <defs>
-      <radialGradient id="disco" cx="50%" cy="42%" r="65%">
-        <stop offset="0%" stop-color="#ffffff"/>
-        <stop offset="100%" stop-color="#efefeb"/>
-      </radialGradient>
-    </defs>
-    <circle cx="200" cy="200" r="196" fill="none" stroke="#161616" stroke-width="1" opacity=".14"/>
-    <g class="gira" fill="none" stroke="#161616">
-      <circle cx="200" cy="200" r="182" stroke-width="7" opacity=".22" stroke-dasharray="1.5 12.2"/>
-      <circle cx="200" cy="200" r="166" stroke-width="1.8" opacity=".75"
-              stroke-dasharray="210 833" stroke-linecap="round"/>
-      <circle cx="200" cy="200" r="166" stroke-width="1.8" opacity=".4"
-              stroke-dasharray="120 923" stroke-dashoffset="-420" stroke-linecap="round"/>
-    </g>
-    <g class="gira-r" fill="none" stroke="#161616">
-      <circle cx="200" cy="200" r="142" stroke-width="26" opacity=".1"
-              stroke-dasharray="300 592"/>
-      <circle cx="200" cy="200" r="122" stroke-width="1.1" opacity=".55" stroke-dasharray="2.5 8"/>
-    </g>
-    <circle cx="200" cy="200" r="104" fill="url(#disco)" stroke="#161616"
-            stroke-width="1" stroke-opacity=".32"/>
-    <g class="orbita" fill="none" stroke="#161616">
-      <circle cx="200" cy="200" r="104" stroke-width="4.5" opacity=".9"
-              stroke-dasharray="86 567" stroke-linecap="round"/>
-      <circle cx="200" cy="200" r="104" stroke-width="4.5" opacity=".38"
-              stroke-dasharray="86 567" stroke-dashoffset="-326" stroke-linecap="round"/>
-    </g>
-    <circle cx="200" cy="200" r="80" fill="none" stroke="#161616" stroke-width="1"
-            stroke-opacity=".5" stroke-dasharray="2 7"/>
-    <text x="203" y="197" text-anchor="middle" font-size="31" font-weight="700"
-          letter-spacing="9" fill="#161616">KOSA</text>
-    <text x="201" y="223" text-anchor="middle" font-size="10"
-          letter-spacing="4.5" fill="#6e6e68">ONLINE</text>
-  </svg>
+  <div class="grade">
+    <aside class="lado">
+      <h2>Sistema</h2>
+      <div class="item"><span class="rotulo">Rede neural</span><span class="valor">316.568 pesos</span></div>
+      <div class="item"><span class="rotulo">Intenções</span><span class="valor">24</span></div>
+      <div class="item"><span class="rotulo">Frases de treino</span><span class="valor">12.768</span></div>
+      <div class="item"><span class="rotulo">Roteador</span><span class="valor">ensemble</span></div>
+      <div class="item"><span class="rotulo">Benchmark</span><span class="valor">54/54 · 24/24</span></div>
+    </aside>
 
-  <div class="saudacao" id="saudacao">Olá, Arthur</div>
-  <div class="relogio" id="relogio">--:--:--</div>
-  <div class="data" id="data"></div>
-  <div class="estado" id="estado">carregando sistemas</div>
+    <section class="centro">
+      <div class="nome">KOSA</div>
+      <div class="saudacao" id="saudacao">Bom dia, Kaleb</div>
+      <div class="estado" id="estado">carregando sistemas</div>
 
-  <div class="atalhos">
-    <button data-frase="quem é você?">Quem é você?</button>
-    <button data-frase="status">Status</button>
-    <button data-frase="quanto é 1457 dividido por 432?">1457 ÷ 432</button>
-    <button data-frase="conta uma piada">Piada</button>
+      <div class="atalhos">
+        <button data-frase="quem é você?">Quem é você?</button>
+        <button data-frase="status">Status</button>
+        <button data-frase="quanto é 1457 dividido por 432?">1457 ÷ 432</button>
+        <button data-frase="conta uma piada">Piada</button>
+      </div>
+
+      <div id="log"></div>
+      <form id="form">
+        <input id="inp" placeholder="Dá uma ordem, Kaleb..." autocomplete="off">
+        <button type="submit">Enviar</button>
+      </form>
+    </section>
+
+    <aside class="lado dir">
+      <h2>Memória</h2>
+      <div class="item">
+        <span class="rotulo">Fatos guardados</span><span class="valor" id="qtd-fatos">0</span>
+        <div class="barra"><i id="barra-memoria" style="width:6%"></i></div>
+      </div>
+      <div class="item">
+        <span class="rotulo">Conhecimento</span><span class="valor">15 trechos</span>
+        <div class="barra"><i style="width:72%"></i></div>
+      </div>
+      <div class="item"><span class="rotulo">Contexto</span><span class="valor">conversa atual</span></div>
+      <div class="item"><span class="rotulo">Aprendizado</span><span class="valor">com validação</span></div>
+      <div class="item"><span class="rotulo">Execução</span><span class="valor">100% no navegador</span></div>
+    </aside>
   </div>
-
-  <div id="log"></div>
-  <form id="form">
-    <input id="inp" placeholder="Dá uma ordem, Arthur..." autocomplete="off">
-    <button type="submit">Enviar</button>
-  </form>
-
-  <div class="rodape">
-    <b>316.568</b> pesos · <b>24</b> intenções · <b>12.768</b> frases ·
-    benchmark <b>54/54</b> · <span id="qtd-fatos">memória vazia</span><br>
-    Roda 100% no seu navegador · API: KosaAPI.chat("que horas são?")
-  </div>
-</main>
+</div>
 
 <script src="jarvis.js"></script>
 <script src="sistema.js"></script>
 <script>
   var log = document.getElementById('log');
   var inp = document.getElementById('inp');
-  var palco = document.getElementById('palco');
   var estado = document.getElementById('estado');
 
   function add(text, cls, meta) {
@@ -171,15 +170,15 @@
       var fatos = JSON.parse(localStorage.getItem('jarvis-sistema-fatos') || '{}');
       qtd = Object.keys(fatos).length;
     } catch (e) {}
-    document.getElementById('qtd-fatos').textContent =
-      qtd === 0 ? 'memória vazia' :
-      qtd === 1 ? '1 fato guardado' : qtd + ' fatos guardados';
+    document.getElementById('qtd-fatos').textContent = qtd;
+    document.getElementById('barra-memoria').style.width =
+      Math.min(100, 6 + qtd * 12) + '%';
   }
   function relogio() {
     var agora = new Date();
     var h = agora.getHours();
     document.getElementById('saudacao').textContent =
-      (h < 6 ? 'Boa madrugada' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite') + ', Arthur';
+      (h < 6 ? 'Boa madrugada' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite') + ', Kaleb';
     document.getElementById('relogio').textContent = agora.toLocaleTimeString('pt-BR');
     document.getElementById('data').textContent =
       agora.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -190,7 +189,6 @@
 
   function perguntar(text) {
     add(text, 'user');
-    palco.classList.add('pensando');
     estado.textContent = 'processando';
     KosaAPI.ready.then(function () {
       var r = KosaAPI.chat(text);
@@ -200,7 +198,6 @@
     }).catch(function () {
       add('Não consegui carregar os modelos. Eles precisam estar na mesma pasta desta página.', 'bot');
     }).then(function () {
-      palco.classList.remove('pensando');
       estado.textContent = 'aguardando ordens';
     });
   }
@@ -208,14 +205,14 @@
   KosaAPI.ready.then(function () {
     document.getElementById('status-topo').textContent = 'sistemas online';
     estado.textContent = 'aguardando ordens';
-    add('KOSA online, Arthur. Dá uma ordem.', 'bot');
+    add('KOSA online, Kaleb. Dá uma ordem.', 'bot');
   }).catch(function () {
     document.getElementById('status-topo').textContent = 'falha ao carregar';
     estado.textContent = 'offline';
     add('Não consegui carregar os modelos. Eles precisam estar na mesma pasta desta página (modelo-grande.json e evolucao/).', 'bot');
   });
   document.addEventListener('jarvis-lembrete', function () {
-    add('Lembrete, Arthur! Hora do que você pediu.', 'bot');
+    add('Lembrete, Kaleb! Hora do que você pediu.', 'bot');
   });
   document.getElementById('form').addEventListener('submit', function (e) {
     e.preventDefault();
