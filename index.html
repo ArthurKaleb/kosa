@@ -95,17 +95,27 @@
     transition: color .2s;
   }
   .tres-pontos:hover { color: var(--tinta); }
-  .historico {
-    position: fixed; right: 30px; bottom: 74px; z-index: 29;
-    width: min(380px, calc(100vw - 40px)); max-height: 62dvh; overflow-y: auto;
-    background: rgba(255,255,255,.96); border: 1px solid var(--linha);
-    border-radius: 18px; padding: 20px 22px; text-align: left;
-    box-shadow: 0 24px 60px rgba(22,22,22,.12);
-    opacity: 0; pointer-events: none; transform: translateY(10px);
-    transition: opacity .3s ease, transform .3s ease;
+  .canto-status, .canto-hora, .lado, .palco-nome, .estado, .linha-resposta, form {
+    transition: opacity .55s ease, transform .55s ease, filter .55s ease;
   }
-  .historico.aberto { opacity: 1; pointer-events: auto; transform: none; }
-  .historico h2 { margin: 0 0 14px; font-size: 11px; letter-spacing: .3em;
+  body.modo-historico .canto-status { opacity: 0; transform: translateY(-12px); filter: blur(4px); transition-delay: 0s; pointer-events: none; }
+  body.modo-historico .canto-hora { opacity: 0; transform: translateY(-12px); filter: blur(4px); transition-delay: .07s; pointer-events: none; }
+  body.modo-historico .lado { opacity: 0; transform: translateY(14px); filter: blur(4px); transition-delay: .14s; pointer-events: none; }
+  body.modo-historico .palco-nome { opacity: 0; transform: translateY(16px); filter: blur(6px); transition-delay: .21s; pointer-events: none; }
+  body.modo-historico .estado { opacity: 0; transform: translateY(14px); filter: blur(4px); transition-delay: .28s; pointer-events: none; }
+  body.modo-historico .linha-resposta { opacity: 0; transform: translateY(14px); filter: blur(4px); transition-delay: .35s; pointer-events: none; }
+  body.modo-historico form { opacity: 0; transform: translateY(16px); filter: blur(4px); transition-delay: .42s; pointer-events: none; }
+
+  .historico {
+    position: fixed; inset: 0; z-index: 29;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 48px 24px 84px; text-align: left;
+    opacity: 0; pointer-events: none; transform: translateY(16px); filter: blur(6px);
+    transition: opacity .6s ease .5s, transform .6s ease .5s, filter .6s ease .5s;
+  }
+  .historico.aberto { opacity: 1; pointer-events: auto; transform: none; filter: none; }
+  .historico .conteudo { width: min(680px, 100%); max-height: 100%; overflow-y: auto; }
+  .historico h2 { margin: 0 0 18px; text-align: center; font-size: 11px; letter-spacing: .3em;
     text-transform: uppercase; color: var(--suave); font-weight: 600; }
   .historico .msg { padding: 7px 0; line-height: 1.55; font-size: 14.5px;
     white-space: pre-wrap; border-bottom: 1px solid var(--linha); }
@@ -188,7 +198,7 @@
   </div>
 </div>
 <button class="tres-pontos" id="tres-pontos" aria-label="Histórico do chat" title="Histórico do chat">···</button>
-<div class="historico" id="historico"><h2>Histórico</h2><div id="log"></div></div>
+<div class="historico" id="historico"><div class="conteudo"><h2>Histórico</h2><div id="log"></div></div></div>
 
 <script src="jarvis.js"></script>
 <script src="sistema.js"></script>
@@ -210,7 +220,7 @@
       d.appendChild(m);
     }
     log.appendChild(d);
-    log.parentElement.scrollTop = log.parentElement.scrollHeight;
+    var cx = log.parentElement; cx.scrollTop = cx.scrollHeight;
   }
   function mostrarEmLinha(texto) {
     var palavras = String(texto).replace(/\s+/g, ' ').trim().split(' ');
@@ -304,7 +314,8 @@
     responder('Lembrete, Kaleb! Hora do que você pediu.');
   });
   document.getElementById('tres-pontos').addEventListener('click', function () {
-    document.getElementById('historico').classList.toggle('aberto');
+    var aberto = document.body.classList.toggle('modo-historico');
+    document.getElementById('historico').classList.toggle('aberto', aberto);
   });
   document.getElementById('form').addEventListener('submit', function (e) {
     e.preventDefault();
