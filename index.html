@@ -238,7 +238,7 @@
     </aside>
   </div>
 </div>
-<div class="versao" id="versao">v2.0</div>
+<div class="versao" id="versao">v2.1</div>
 <button class="botao-flutuar" id="botao-flutuar" title="Bolinha flutuante sobre outras janelas">flutuar</button>
 <button class="bolha-mic mutado" id="bolha-mic" aria-label="Microfone da KOSA" title="Clique para a KOSA escutar; clique de novo para mutar">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -307,9 +307,10 @@
     }
     passo();
   }
-  function responder(texto, meta) {
+  function responder(texto, meta, acao) {
     add(texto, 'bot', meta);
     mostrarEmLinha(texto);
+    if (acao && typeof executarAcaoVoz === 'function' && executarAcaoVoz(acao)) return;
     if (typeof falar === 'function') falar(texto);
   }
   function atualizarMemoria() {
@@ -344,7 +345,8 @@
     KosaAPI.ready.then(function () {
       var r = KosaAPI.chat(text);
       responder(r.response,
-        'intenção: ' + r.intent + ' · ' + Math.round(r.confidence * 100) + '% de confiança');
+        'intenção: ' + r.intent + ' · ' + Math.round(r.confidence * 100) + '% de confiança',
+        r.acao);
       atualizarMemoria();
     }).catch(function () {
       responder('Não consegui carregar os modelos. Eles precisam estar na mesma pasta desta página.');
@@ -413,6 +415,8 @@
   // um token por fala; watchdog global e por trecho; reserva única (Google)
   // enquanto a Faber carrega; Faber falhando 2x desliga na sessão.
   var falaToken = 0;
+  var velocidadeFala = 1;   // comando de voz: mais rápido/devagar
+  var volumeFala = 1;       // comando de voz: mais alto/baixo
   var audioAtual = null;
   var watchdog = null;
   function pararSons() {
@@ -470,7 +474,8 @@
       var audio = new Audio('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=pt-BR&q=' +
         encodeURIComponent(trecho));
       audioAtual = audio;
-      audio.playbackRate = 1.15;
+      audio.playbackRate = 1.15 * velocidadeFala;
+      audio.volume = volumeFala;
       var avancou = false;
       var prazo = setTimeout(avancar, 15000);
       function avancar() {
@@ -579,7 +584,8 @@
         var audio = new Audio(URL.createObjectURL(wav));
         faberAudio = audio;
         audioAtual = audio;
-        audio.playbackRate = 1.12;
+        audio.playbackRate = 1.12 * velocidadeFala;
+        audio.volume = volumeFala;
         var avancou = false;
         var prazo = setTimeout(avancar, 30000);
         function avancar() {
@@ -591,7 +597,7 @@
         audio.onloadedmetadata = function () {
           if (isFinite(audio.duration) && audio.duration > 0) {
             clearTimeout(prazo);
-            prazo = setTimeout(avancar, audio.duration / 1.12 * 1000 + 4000);
+            prazo = setTimeout(avancar, audio.duration / (1.12 * velocidadeFala) * 1000 + 4000);
           }
         };
         audio.onended = avancar;
@@ -602,6 +608,25 @@
     tocar();
   }
 
+  // Comandos de voz que ela mesma entende (v2.1): executam de verdade.
+  function executarAcaoVoz(acao) {
+    if (acao === 'parar-fala') {
+      falaToken++;               // invalida qualquer fala em andamento
+      pararSons();
+      falando = false;
+      fimDaFala = Date.now();
+      estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
+      atualizarBolha();
+      setTimeout(ligarReconhecimento, 800);
+      return true;               // nem a confirmação ela fala: silêncio pedido
+    }
+    if (acao === 'fala-rapida') velocidadeFala = Math.min(1.6, velocidadeFala * 1.25);
+    else if (acao === 'fala-devagar') velocidadeFala = Math.max(0.6, velocidadeFala / 1.25);
+    else if (acao === 'volume-alto') volumeFala = Math.min(1, volumeFala + 0.25);
+    else if (acao === 'volume-baixo') volumeFala = Math.max(0.1, volumeFala - 0.25);
+    else return false;
+    return false;                // confirma falando, já no novo ajuste
+  }
   function falar(texto) {
     if (!vozLiberada) return;
     pararSons();

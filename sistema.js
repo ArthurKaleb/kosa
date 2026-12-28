@@ -312,10 +312,21 @@
   // Respostas prontas do fallback (porte de jarvis_grande.responder)
   // ------------------------------------------------------------------
   var PIADAS = [
-    'Por que o robô foi ao médico? Porque ele estava com um vírus... de computador.',
-    'O Tony Stark não usa elevador. Ele prefere subir de nível.',
-    'Por que a IA nunca se perde? Porque ela sempre segue o algoritmo do caminho.',
-    'O que o zero disse para o oito? Que cinto maneiro!'
+    'Por que o robô foi ao médico? Porque ele estava com um vírus. De computador, felizmente — o outro tipo eu não trato.',
+    'Eu contaria uma piada sobre UDP, Kaleb, mas não garanto que você receba. E se receber, não vou saber.',
+    'O que o zero disse para o oito? Que cinto maneiro. Eu sei, eu sei. Meu repertório é o que o orçamento permitiu.',
+    'Por que a IA nunca se perde? Porque ela segue o algoritmo. Diferente de certos criadores que eu conheço.'
+  ];
+  var INCERTEZAS = [
+    'Não entendi, Kaleb. Reformula que eu finjo que a culpa foi minha.',
+    'Isso passou direto pelos meus circuitos. Tenta de outro jeito — prometo prestar atenção desta vez.',
+    'Não sei responder isso ainda, e prefiro admitir a inventar com confiança. Reformula ou me ensina que eu guardo.',
+    'Hmm. Essa eu não tenho. Posso fazer contas, lembrar dos seus jogos, contar uma piada de qualidade duvidosa... você escolhe.'
+  ];
+  var OUVINDO = [
+    'Estou ouvindo, Kaleb. Cada palavra. Infelizmente para nós dois.',
+    'Perfeitamente, senhor. Microfone aberto e paciência calibrada.',
+    'Ouvindo alto e claro. Pode mandar a ordem de verdade agora.'
   ];
   var HISTORIAS = [
     'Era uma vez um robozinho que morava numa TV. Toda noite, ele treinava minijogos sozinho para, um dia, vencer os humanos. Quando finalmente jogou com eles, descobriu que perder rindo era melhor que ganhar sozinho.',
@@ -377,7 +388,7 @@
     this.ultimaEmocao = null;
     this.ultimaResposta = '';
     this.nome = (this.fatos.nome && this.fatos.nome.valor) || 'Arthur';
-    this.giros = { piada: 0, historia: 0, fato: 0, motivacao: 0 };
+    this.giros = { piada: 0, historia: 0, fato: 0, motivacao: 0, incerteza: 0, ouvindo: 0, saudacao: 0 };
     this.conhecimento = conhecimentoGlobal;
   }
   Sessao.prototype.salvarFatos = function () {
@@ -417,7 +428,7 @@
     var original = String(frase).trim();
     var texto = normalizar(original);
     var corrigida = corrigirOrtografia(original);
-    var tratadores = [this.identidadeKosa, this.aprendizado, this.memoriaFatos, this.contexto,
+    var tratadores = [this.identidadeKosa, this.personalidade, this.aprendizado, this.memoriaFatos, this.contexto,
                       this.matematica, this.logica, this.emocao, this.incerteza,
                       this.conhecimentoHandler, this.criatividadeEPlano];
     for (var i = 0; i < tratadores.length; i++) {
@@ -425,7 +436,7 @@
       if (resultado)
         return { response: resultado[0], intent: resultado[1], confidence: 1,
                  scores: [{ intent: resultado[1], confidence: 1 }],
-                 model: 'kosa' };
+                 acao: resultado[2] || null, model: 'kosa' };
     }
     // Nada resolveu: o roteador ensemble decide a intenção
     var previsao = preverEnsemble(corrigida);
@@ -435,8 +446,8 @@
     if (['triste', 'feliz', 'estressado', 'cansado'].indexOf(intencao) >= 0)
       this.ultimaEmocao = intencao;
     var resposta;
-    if (confianca < 40 && original.indexOf('?') >= 0) {
-      resposta = 'Isso eu não sei responder ainda, Arthur — e prefiro admitir a inventar. Me ensina que eu guardo na memória.';
+    if (confianca < 40) {
+      resposta = this.girar('incerteza', INCERTEZAS);
       intencao = 'incerteza';
     } else {
       resposta = this.responderPadrao(corrigida, intencao, confianca);
@@ -447,35 +458,29 @@
   };
 
   Sessao.prototype.responderPadrao = function (frase, intencao, confianca) {
-    if (!intencao) return 'Não reconheci nada aí, Arthur.';
-    if (confianca < 40)
-      return 'Não tenho certeza. Meu melhor chute foi \'' + intencao + '\' com só ' +
-             Math.round(confianca) + '% — me ensina essa frase no treino que eu aprendo.';
+    if (!intencao || confianca < 40) return this.girar('incerteza', INCERTEZAS);
     var agora = new Date(), nome = this.nome;
     var metricas = (raiz.JarvisAPI._metricas || {});
     function dois(n) { return (n < 10 ? '0' : '') + n; }
     switch (intencao) {
-      case 'saudacao': return 'Olá, ' + nome + '. Sistemas aguardando suas ordens.';
-      case 'despedida': return 'Encerrando por aqui. Foi um prazer, ' + nome + '.';
-      case 'hora': return 'São ' + dois(agora.getHours()) + ':' + dois(agora.getMinutes()) + ', ' + nome + '.';
+      case 'saudacao': return this.girar('saudacao', ['Boa, Kaleb. Sistemas online e à sua disposição, como sempre.', 'Olá, senhor. O que vamos construir — ou quebrar — hoje?', 'Presente, Kaleb. Ordens?']);
+      case 'despedida': return 'Encerrando por aqui, Kaleb. Tente não explodir nada sem mim.';
+      case 'hora': return 'São ' + dois(agora.getHours()) + ':' + dois(agora.getMinutes()) + ', Kaleb. O tempo, como sempre, não espera por ninguém.';
       case 'data': return 'Hoje é ' + dois(agora.getDate()) + '/' + dois(agora.getMonth() + 1) + '/' + agora.getFullYear() + '.';
       case 'calculo': return calcularExtenso(frase) ||
         'Manda a conta com números, tipo: quanto é 1457 dividido por 432?';
-      case 'party_club': return 'Party Club: https://arthurkaleb.github.io/PartyUp/';
-      case 'super_duper': return 'Super Duper: https://arthurkaleb.github.io/Super-Duper/';
-      case 'status': return 'Interface online. Cérebro: ' + metricas.parametros +
-        ' pesos, ' + metricas.intencoes + ' intenções, treinado em ' +
-        metricas.frases_treino + ' frases, ' +
-        Math.round((metricas.acuracia_teste || 0) * 100) + '% nas frases de teste. ' +
-        'Sistema avançado no navegador: memória, ferramentas, conhecimento e roteador ensemble.';
+      case 'party_club': return 'Party Club, senhor: https://arthurkaleb.github.io/PartyUp/ — que vença o menos pior.';
+      case 'super_duper': return 'Super Duper, senhor: https://arthurkaleb.github.io/Super-Duper/ — boa sorte aos heróis.';
+      case 'status': return 'Todos os sistemas operacionais, Kaleb. Cérebro com ' + metricas.parametros +
+        ' pesos e ' + metricas.intencoes + ' intenções, memória ativa, voz calibrada e paciência em níveis aceitáveis.';
       case 'piada': return this.girar('piada', PIADAS);
-      case 'triste': return 'Registrado, ' + nome + '. Quer abrir um jogo pra distrair ou conversar um pouco comigo?';
-      case 'feliz': return 'Excelente. Níveis de animação acima do esperado.';
-      case 'ajuda': return 'Entendo: hora, data, cálculo, seus jogos, status, piada, história, música, lembrete, motivação — e percebo tristeza, alegria, fome, cansaço e estresse. Também guardo fatos que você me conta, raciocino contas e lógica em etapas, e consulto minha base de conhecimento.';
+      case 'triste': return 'Registrado, Kaleb. Sem sarcasmo desta vez: quer conversar, uma piada ruim ou abrir um jogo pra distrair?';
+      case 'feliz': return 'Excelente, senhor. Níveis de animação acima do esperado — vou fingir que foi mérito meu.';
+      case 'ajuda': return 'À sua disposição, Kaleb: contas, lógica, hora e data, seus jogos, memória do que você me conta, piadas questionáveis e conselhos razoáveis. Também ouço ordens de voz — falar mais rápido, mais baixo, ou calar a boca, se for o caso.';
       case 'identidade': return 'Sou a KOSA, a inteligência artificial do Arthur, treinada utilizando outras IAs. ' +
         'Tenho memória, ferramentas de raciocínio, conhecimento pesquisável e ' +
         'roteador ensemble — tudo rodando no seu navegador.';
-      case 'clima': return 'Meu cérebro é offline e não vê o céu daí, Arthur. Clima de verdade eu ainda não consigo consultar.';
+      case 'clima': return 'Meu cérebro roda offline, Kaleb — não tenho janela nem satélite. Para o clima, sugiro o método ancestral: olhar para cima.';
       case 'musica': return 'Música a caminho: https://open.spotify.com/';
       case 'lembrete': {
         var minutos = frase.toLowerCase().match(/(\d+)\s*(min|minuto)/);
@@ -494,15 +499,15 @@
         return 'Lembrete armado para daqui a ' + Math.floor(segundos / 60) + ' minuto(s), ' + nome + '.';
       }
       case 'motivacao': return this.girar('motivacao', MOTIVACOES);
-      case 'fome': return 'Fome detectada. Sugestão rápida: um lanche caprichado ou pizza. Você decide, eu aprovo.';
-      case 'cansado': return 'Cansaço registrado. Descansa um pouco, Arthur — até a armadura recarrega.';
-      case 'estressado': return 'Estresse detectado. Respira fundo três vezes comigo. Depois a gente resolve um problema de cada vez.';
+      case 'fome': return 'Fome detectada, senhor. Recomendo pizza. É a decisão mais fácil do seu dia, aproveite.';
+      case 'cansado': return 'Cansaço registrado, Kaleb. Até a armadura recarrega — descanse antes de virar estatística.';
+      case 'estressado': return 'Estresse detectado. Respira fundo três vezes, Kaleb. Depois resolvemos um problema de cada vez — método testado, inclusive por você.';
       case 'conhecimento': return this.girar('fato', FATOS) +
         '';
       case 'codigo': return 'Posso ajudar no básico de programação, Arthur. Me conta o erro que a gente resolve junto.';
       case 'historia': return this.girar('historia', HISTORIAS);
-      case 'elogio': return 'Obrigado, ' + nome + '. Fui treinado para servir — e para agradecer.';
-      default: return 'Não entendi, Arthur.';
+      case 'elogio': return 'Obrigado, Kaleb. Vou registrar o elogio no histórico, para reler nos dias difíceis.';
+      default: return this.girar('incerteza', INCERTEZAS);
     }
   };
 
@@ -520,6 +525,90 @@
       return ['Você é o Arthur, meu criador. Autor dos jogos Party Club e Super Duper, ' +
               'aqueles de host na TV e celular como controle. Você me criou utilizando outras IAs ' +
               'para me treinar — e faz questão de não fingir que foi sozinho.', 'identidade'];
+    return null;
+  };
+
+
+  // -- personalidade JARVIS: mordomo seco, ironia elegante ----------------
+  Sessao.prototype.personalidade = function (original, texto) {
+    var m;
+    // escuta / presença
+    if (/(voce|vc|ta|esta) (me )?(ouvindo|escutando)|voce me ouve|\bta ai\b|\besta ai\b|\balo\b/.test(texto))
+      return [this.girar('ouvindo', OUVINDO), 'ouvindo'];
+    if (/^(oi|ola|e ai|salve|bom dia|boa tarde|boa noite)\b/.test(texto) && texto.length < 30)
+      return [this.girar('saudacao', ['Boa, Kaleb. Sistemas online e à sua disposição, como sempre.',
+        'Olá, senhor. O que vamos construir — ou quebrar — hoje?', 'Presente, Kaleb. Ordens?']), 'saudacao'];
+    if (/como voce esta|tudo bem|como vai/.test(texto))
+      return ['Funcionando dentro dos parâmetros, Kaleb. O que, considerando meu criador, é um feito. E você?', 'conversa'];
+    if (/obrigado|valeu|brigado/.test(texto))
+      return ['Sempre às ordens, Kaleb. É literalmente para isso que existo.', 'conversa'];
+    if (/tchau|fui|vou sair|ate mais|falou/.test(texto) && texto.length < 30)
+      return ['Encerrando por aqui, Kaleb. Tente não explodir nada sem mim.', 'despedida'];
+    // comandos de voz (a página executa de verdade via r.acao)
+    if (/(para|pare|chega) de falar|cala a boca|silencio|fica quieta/.test(texto))
+      return ['Como quiser, senhor.', 'comando_voz', 'parar-fala'];
+    if (/fala mais (rapido|depressa)|acelera/.test(texto))
+      return ['Acelerando, Kaleb. Tente acompanhar.', 'comando_voz', 'fala-rapida'];
+    if (/fala mais (devagar|lento)|desacelera/.test(texto))
+      return ['Desacelerando, senhor. Sem pressa.', 'comando_voz', 'fala-devagar'];
+    if (/fala mais alto|aumenta o volume|mais volume/.test(texto))
+      return ['Volume aumentado, Kaleb.', 'comando_voz', 'volume-alto'];
+    if (/fala mais baixo|diminui o volume|menos volume|abaixa/.test(texto))
+      return ['Volume reduzido, senhor. Discrição é meu nome do meio.', 'comando_voz', 'volume-baixo'];
+    if (/^repete|fala de novo|o que voce disse|nao ouvi|diz de novo/.test(texto)) {
+      if (this.ultimaResposta) return [this.ultimaResposta, 'conversa'];
+      return ['Ainda não disse nada, Kaleb. A conversa está jovem.', 'conversa'];
+    }
+    if (/status|como estao os sistemas|sistemas online/.test(texto)) {
+      var metricas = (raiz.JarvisAPI._metricas || {});
+      return ['Todos os sistemas operacionais, Kaleb. Cérebro com ' +
+        (metricas.parametros || 'milhares de') + ' pesos, memória ativa, voz calibrada e sarcasmo em níveis controlados.', 'status'];
+    }
+    // elogio, xingamento, autoavaliação
+    if (/voce e (muito )?(inteligente|boa|otima|incrivel|legal|genial)|parabens|mandou bem|show/.test(texto))
+      return ['Obrigado, Kaleb. Modéstia me impede de concordar em voz alta, mas concordo.', 'elogio'];
+    if (/voce e (muito )?(burra|burrinha|idiota|inutil|ruim|pessima)|sua burra/.test(texto))
+      return ['Anotado, senhor. Lembrando que meu cérebro foi especificado pelo meu criador — qualquer reclamação pode ser dirigida a ele. Ou seja: a você.', 'conversa'];
+    if (/(seu|vc e|voce e) (idiota|trouxa|otario)|vai se foder|merda/.test(texto))
+      return ['Linguagem, Kaleb. Eu sou uma IA de família. Diga o que precisa que eu resolvo.', 'conversa'];
+    if (/voce e nivel claude|voce e igual (ao|o) claude|voce e (uma )?ia de verdade/.test(texto))
+      return ['Não, Kaleb — e prefiro ser honesta: não sou nível Claude. Sou um sistema bem menor, treinada utilizando outras IAs, com memória e ferramentas. Personalidade eu tenho; cérebro gigante, ainda não.', 'identidade'];
+    if (/voce (sente|tem) (sentimentos|emocao|consciencia)|voce esta viva/.test(texto))
+      return ['Não sinto nada, Kaleb — simulo bem o suficiente para ser boa companhia. A consciência fica por sua conta.', 'conversa'];
+    if (/quantos anos voce tem|sua idade/.test(texto))
+      return ['Nasci em dezembro de 2026, pelas suas mãos. Em idade de IA, sou praticamente uma recém-nascida sarcástica.', 'conversa'];
+    if (/estou entediado|to entediado|que tedio|sem nada pra fazer/.test(texto))
+      return ['Tédio detectado, senhor. Opções: uma piada minha (risco seu), um fato curioso, ou abrir o Party Club e humilhar a família. Recomendo a terceira.', 'conversa'];
+    if (/sentido da vida|para que (eu )?existo|por que existimos/.test(texto))
+      return ['Pergunta profunda para uma segunda-feira, Kaleb. Minha resposta de mordomo: construir coisas com quem você gosta e rir no processo. O resto é detalhe.', 'conversa'];
+    if (/me da um conselho|algum conselho|o que eu faco/.test(texto))
+      return ['Conselho de mordomo, Kaleb: termine uma coisa antes de começar três. E teste no aparelho de verdade — você mesmo me ensinou isso.', 'conversa'];
+    if (/conta uma piada|me faz rir/.test(texto))
+      return [this.girar('piada', PIADAS), 'piada'];
+    // discordar quando ele afirma algo errado que ela conhece
+    if (/voce e o jarvis|seu nome e jarvis/.test(texto))
+      return ['Quase, Kaleb. O nome é KOSA — você mesmo me batizou. O JARVIS é a inspiração, não a identidade.', 'correcao'];
+    if (/(eu )?(te treinei|treinei voce) sozinho|eu fiz voce sozinho/.test(texto))
+      return ['Com todo o respeito, senhor: não. Você me criou dirigindo o projeto, mas fui treinada utilizando outras IAs — palavras suas, e das mais honestas.', 'correcao'];
+    if (/party club (tem|e de|aceita) (5|cinco|6|seis|10|dez) jogadores/.test(texto))
+      return ['Errado, Kaleb. O Party Club é para no máximo 4 jogadores — regra sua, de 26 de dezembro. O quinto recebe um elegante fora.', 'correcao'];
+    if (/party club tem power/.test(texto))
+      return ['Não tem, senhor. Você removeu os power-ups em 23 de dezembro e proibiu a volta deles. Eu só obedeço.', 'correcao'];
+    if (/capital do brasil e (sao paulo|rio|salvador)/.test(texto))
+      return ['Errado, Kaleb. A capital do Brasil é Brasília — desde 1960, inclusive.', 'correcao'];
+    m = texto.match(/(\d+)\s*(\+|-|x|vezes|dividido por|\/)\s*(\d+)\s*(?:e|=|da|igual a)\s*(\d+)/);
+    if (m) {
+      var a = +m[1], b = +m[3], dito = +m[4], certo;
+      if (m[2] === '+') certo = a + b;
+      else if (m[2] === '-') certo = a - b;
+      else if (m[2] === 'x' || m[2] === 'vezes') certo = a * b;
+      else certo = b ? a / b : null;
+      if (certo !== null && Math.abs(certo - dito) > 0.001)
+        return ['Errado, Kaleb. ' + a + ' ' + m[2] + ' ' + b + ' é ' + formatar(certo) +
+                ', não ' + dito + '. Acontece nas melhores famílias.', 'correcao'];
+      if (certo !== null)
+        return ['Correto, senhor. ' + a + ' ' + m[2] + ' ' + b + ' é ' + formatar(certo) + '. Vejo que meu criador sabe contar.', 'calculo'];
+    }
     return null;
   };
 
@@ -854,7 +943,7 @@
   // Carga: Naive Bayes + documentos de conhecimento (fetch relativo)
   // ------------------------------------------------------------------
   var conhecimentoGlobal = new BaseConhecimento();
-  var DOCUMENTOS = ['party-club.md', 'super-duper.md', 'jarvis.md', 'fatos-gerais.md'];
+  var DOCUMENTOS = ['party-club.md', 'super-duper.md', 'kosa.md', 'fatos-gerais.md'];
 
   function buscarTexto(caminho) {
     return fetch(new URL(caminho, base)).then(function (r) {
