@@ -8,17 +8,17 @@
   * { box-sizing: border-box; }
   :root { --tinta: #161616; --suave: #7c7c76; --linha: #e6e6e1; }
   body {
-    margin: 0; min-height: 100vh; color: var(--tinta);
+    margin: 0; height: 100dvh; overflow: hidden; color: var(--tinta);
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     background: radial-gradient(820px 480px at 50% 0%, #ffffff 0%, #f6f6f3 72%);
   }
-  .palco { position: relative; max-width: 1320px; margin: 0 auto; padding: 30px 36px 44px; min-height: 100vh; display: flex; flex-direction: column; justify-content: center; }
+  .palco { position: relative; width: min(1320px, 100%); height: 100dvh; margin: 0 auto; padding: 30px 36px; display: grid; place-items: center; }
 
-  .canto-hora { position: absolute; top: 30px; right: 36px; text-align: right; }
+  .canto-hora { position: fixed; top: 30px; right: 36px; text-align: right; }
   .canto-hora .hora { font-size: 26px; font-weight: 600; letter-spacing: .12em;
     font-variant-numeric: tabular-nums; }
   .canto-hora .data { color: var(--suave); font-size: 13px; margin-top: 3px; }
-  .canto-status { position: absolute; top: 34px; left: 36px; font-size: 11px;
+  .canto-status { position: fixed; top: 34px; left: 36px; font-size: 11px;
     letter-spacing: .3em; text-transform: uppercase; color: var(--suave); }
   .ponto { display: inline-block; width: 6px; height: 6px; border-radius: 50%;
     background: var(--tinta); margin-right: 8px; vertical-align: 1px;
@@ -79,7 +79,7 @@
   #log {
     margin: 26px auto 0; max-width: 620px; text-align: left;
     display: flex; flex-direction: column; gap: 8px;
-    max-height: 42vh; overflow-y: auto; padding: 2px;
+    max-height: 30dvh; overflow-y: auto; padding: 2px;
   }
   .msg { max-width: 88%; padding: 4px 0; line-height: 1.55;
     white-space: pre-wrap; font-size: 15px; }
@@ -107,7 +107,7 @@
     .palco { padding: 24px 20px 36px; }
     .canto-hora { right: 20px; top: 24px; }
     .canto-status { left: 20px; top: 28px; }
-    .grade { grid-template-columns: 1fr 1fr; margin-top: 84px; align-items: start; }
+    .grade { grid-template-columns: 1fr 1fr; align-items: start; }
     .centro { grid-column: 1 / -1; order: -1; }
   }
 </style>
