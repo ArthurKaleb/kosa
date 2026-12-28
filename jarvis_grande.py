@@ -118,6 +118,34 @@ def _girar(chave, lista):
     return item
 
 
+def _calcular(frase):
+    """Conta com símbolo ou por extenso: '1457 dividido por 432', '128 x 4'."""
+    import unicodedata
+    limpa = unicodedata.normalize("NFD", frase.lower())
+    limpa = "".join(c for c in limpa if not unicodedata.combining(c))
+    limpa = limpa.replace("\u00f7", "/").replace("\u00d7", "x")
+    conta = re.search(
+        r"(-?\d+(?:[.,]\d+)?)\s*(dividido por|dividido|multiplicado por|"
+        r"vezes|mais|menos|somado a|subtraido de|[+\-*/x])\s*(-?\d+(?:[.,]\d+)?)",
+        limpa)
+    if not conta:
+        return None
+    a = float(conta[1].replace(",", "."))
+    b = float(conta[3].replace(",", "."))
+    op = conta[2]
+    if op in ("+", "mais", "somado a"):
+        r = a + b
+    elif op in ("-", "menos", "subtraido de"):
+        r = a - b
+    elif op in ("*", "x", "vezes", "multiplicado por"):
+        r = a * b
+    else:
+        r = None if b == 0 else a / b
+    if r is None:
+        return "Divisão por zero. Nem o Tony Stark resolve essa."
+    return "Resultado: " + f"{round(r, 4):g}".replace(".", ",") + "."
+
+
 def responder(frase, intencao_forcada=None, confianca_forcada=None):
     nome_match = re.search(r"meu nome (?:é|eh)\s+(.+)", frase, re.I)
     if nome_match:
@@ -148,17 +176,8 @@ def responder(frase, intencao_forcada=None, confianca_forcada=None):
     elif intencao == "data":
         texto = f"Hoje é {agora:%d/%m/%Y}."
     elif intencao == "calculo":
-        conta = re.search(r"(-?\d+(?:[.,]\d+)?)\s*([+\-*/x])\s*(-?\d+(?:[.,]\d+)?)", frase)
-        if not conta:
-            texto = "Manda a conta com números, tipo: calcula 128 x 4."
-        else:
-            a = float(conta[1].replace(",", "."))
-            b = float(conta[3].replace(",", "."))
-            op = conta[2]
-            r = a + b if op == "+" else a - b if op == "-" else \
-                a * b if op in ("*", "x") else (None if b == 0 else a / b)
-            texto = ("Divisão por zero. Nem o Tony Stark resolve essa."
-                     if r is None else f"Resultado: {r:g}.")
+        texto = _calcular(frase) or \
+            "Manda a conta com números, tipo: quanto é 1457 dividido por 432?"
     elif intencao == "party_club":
         texto = "Party Club: https://arthurkaleb.github.io/PartyUp/"
     elif intencao == "super_duper":

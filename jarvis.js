@@ -115,7 +115,26 @@
     return item;
   }
 
+  function extrairConta(frase) {
+    var limpa = frase.toLowerCase().normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '').replace(/\u00f7/g, '/').replace(/\u00d7/g, 'x');
+    var m = limpa.match(/(-?\d+(?:[.,]\d+)?)\s*(dividido por|dividido|multiplicado por|vezes|mais|menos|somado a|subtraido de|[+\-*\/x])\s*(-?\d+(?:[.,]\d+)?)/);
+    if (!m) return null;
+    var a = parseFloat(m[1].replace(',', '.')), b = parseFloat(m[3].replace(',', '.')), op = m[2], r;
+    if (op === '+' || op === 'mais' || op === 'somado a') r = a + b;
+    else if (op === '-' || op === 'menos' || op === 'subtraido de') r = a - b;
+    else if (op === '*' || op === 'x' || op === 'vezes' || op === 'multiplicado por') r = a * b;
+    else r = b === 0 ? null : a / b;
+    return r === null ? 'Divisão por zero. Nem o Tony Stark resolve essa.'
+      : 'Resultado: ' + (Math.round(r * 10000) / 10000).toString().replace('.', ',') + '.';
+  }
+
   function chat(frase) {
+    var contaDireta = extrairConta(frase);
+    if (contaDireta) {
+      return { response: contaDireta, intent: 'calculo', confidence: 1,
+               scores: [{ intent: 'calculo', confidence: 1 }], model: 'jarvis-grande' };
+    }
     var scores = predict(frase);
     var intencao = scores.length ? scores[0].intent : null;
     var confianca = scores.length ? scores[0].confidence : 0;
@@ -130,18 +149,10 @@
         case 'despedida': texto = 'Encerrando por aqui. Foi um prazer, ' + estado.nome + '.'; break;
         case 'hora': texto = 'São ' + agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ', ' + estado.nome + '.'; break;
         case 'data': texto = 'Hoje é ' + agora.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + '.'; break;
-        case 'calculo': {
-          var conta = frase.match(/(-?\d+(?:[.,]\d+)?)\s*([+\-*\/x])\s*(-?\d+(?:[.,]\d+)?)/);
-          if (!conta) { texto = 'Manda a conta com números, tipo: calcula 128 x 4.'; break; }
-          var a = parseFloat(conta[1].replace(',', '.')), b = parseFloat(conta[3].replace(',', '.')), r;
-          if (conta[2] === '+') r = a + b;
-          else if (conta[2] === '-') r = a - b;
-          else if (conta[2] === '*' || conta[2] === 'x') r = a * b;
-          else r = b === 0 ? null : a / b;
-          texto = r === null ? 'Divisão por zero. Nem o Tony Stark resolve essa.'
-                             : 'Resultado: ' + (Math.round(r * 10000) / 10000).toString().replace('.', ',') + '.';
+        case 'calculo':
+          texto = extrairConta(frase) ||
+            'Manda a conta com números, tipo: quanto é 1457 dividido por 432?';
           break;
-        }
         case 'party_club': texto = 'Party Club: https://arthurkaleb.github.io/PartyUp/'; break;
         case 'super_duper': texto = 'Super Duper: https://arthurkaleb.github.io/Super-Duper/'; break;
         case 'status': texto = 'Interface online. Cérebro: ' + MODELO.metricas.parametros +
