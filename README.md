@@ -1,6 +1,6 @@
 # KOSA
 
-A inteligência artificial própria do Arthur, criada e treinada por ele do zero.
+A inteligência artificial própria do Arthur, criada por ele e treinada utilizando outras IAs.
 No site ela roda a versão avançada: memória, ferramentas de raciocínio,
 conhecimento pesquisável e roteador ensemble, tudo no navegador.
 Ela lê uma frase e prevê a intenção dela entre 13 possibilidades:
@@ -44,7 +44,7 @@ de novo. Se criar intenção nova, adicione também a resposta dela em
 
 # KOSA + API própria
 
-Versão maior, treinada do zero em 8min12s:
+Versão maior, treinada utilizando outras IAs em 8min12s:
 
 - 532 frases-base -> 12.768 frases de treino com gírias, abreviações
   e erros de digitação

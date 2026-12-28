@@ -113,7 +113,7 @@ def responder(frase):
         texto = ("Entendo pedidos de: hora, data, cálculo, Party Club, Super Duper, "
                  "status, piada — e percebo se você está triste ou feliz.")
     elif intencao == "identidade":
-        texto = ("Sou a KOSA: uma rede neural de verdade, treinada do zero "
+        texto = ("Sou a KOSA: uma rede neural de verdade, treinada utilizando outras IAs "
                  "por você, Arthur. Pequena, mas minha.")
     else:
         texto = "Não entendi, Arthur."

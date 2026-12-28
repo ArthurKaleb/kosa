@@ -164,7 +164,7 @@
         case 'triste': texto = 'Registrado, ' + estado.nome + '. Quer abrir um jogo pra distrair?'; break;
         case 'feliz': texto = 'Excelente. Níveis de animação acima do esperado.'; break;
         case 'ajuda': texto = 'Entendo hora, data, cálculo, seus jogos, status, piada, história, música, lembrete e motivação — e percebo tristeza, alegria, fome, cansaço e estresse.'; break;
-        case 'identidade': texto = 'Sou a KOSA, a inteligência artificial criada por você, Arthur.'; break;
+        case 'identidade': texto = 'Sou a KOSA, a inteligência artificial do Arthur, treinada utilizando outras IAs.'; break;
         case 'clima': texto = 'Meu cérebro é offline e não vê o céu daí, Arthur.'; break;
         case 'musica': texto = 'Música a caminho: https://open.spotify.com/'; break;
         case 'lembrete': texto = 'Lembrete anotado aqui no navegador. Para aviso de verdade, usa a versão com servidor.'; break;

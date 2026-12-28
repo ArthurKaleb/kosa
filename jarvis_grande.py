@@ -200,7 +200,7 @@ def responder(frase, intencao_forcada=None, confianca_forcada=None):
     elif intencao == "identidade":
         m = MODELO["metricas"]
         texto = (f"Sou a KOSA: rede neural de {m['parametros']} pesos, "
-                 "treinada do zero por você, Arthur. Maior que o Mini, "
+                 "treinada utilizando outras IAs, a pedido seu, Arthur. Maior que o Mini, "
                  "ainda longe de um modelo gigante — mas meu.")
     elif intencao == "clima":
         texto = ("Meu cérebro é offline e não vê o céu daí. Para clima de verdade, "

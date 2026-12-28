@@ -472,7 +472,7 @@
       case 'triste': return 'Registrado, ' + nome + '. Quer abrir um jogo pra distrair ou conversar um pouco comigo?';
       case 'feliz': return 'Excelente. Níveis de animação acima do esperado.';
       case 'ajuda': return 'Entendo: hora, data, cálculo, seus jogos, status, piada, história, música, lembrete, motivação — e percebo tristeza, alegria, fome, cansaço e estresse. Também guardo fatos que você me conta, raciocino contas e lógica em etapas, e consulto minha base de conhecimento.';
-      case 'identidade': return 'Sou a KOSA, a inteligência artificial criada por você, Arthur. ' +
+      case 'identidade': return 'Sou a KOSA, a inteligência artificial do Arthur, treinada utilizando outras IAs. ' +
         'Tenho memória, ferramentas de raciocínio, conhecimento pesquisável e ' +
         'roteador ensemble — tudo rodando no seu navegador.';
       case 'clima': return 'Meu cérebro é offline e não vê o céu daí, Arthur. Clima de verdade eu ainda não consigo consultar.';
@@ -509,17 +509,17 @@
   // -- identidade: KOSA, criada pelo Arthur ------------------------------
   Sessao.prototype.identidadeKosa = function (original, texto) {
     if (/xara/.test(texto))
-      return ['Não conheço nenhum Xará, Arthur. Eu sou a KOSA, criada por você.', 'identidade'];
+      return ['Não conheço nenhum Xará, Arthur. Eu sou a KOSA, treinada utilizando outras IAs.', 'identidade'];
     if (/quem (e|eh) voce|o que (e|eh) (a )?kosa|seu nome|como voce se chama|qual (e|eh) o seu nome/.test(texto))
-      return ['Eu sou a KOSA, a inteligência artificial que você criou, Arthur. ' +
+      return ['Eu sou a KOSA, a inteligência artificial do Arthur, treinada utilizando outras IAs. ' +
               'Tenho memória, raciocínio em etapas e conhecimento próprio — e existo pra te ajudar.', 'identidade'];
     if (/quem (te|ti) criou|quem (e|eh) seu criador|quem fez voce|quem te fez/.test(texto))
-      return ['Quem me criou foi você, Arthur. Você me treinou do zero, me deu memória, ' +
-              'ferramentas de raciocínio e o nome KOSA.', 'identidade'];
+      return ['Quem me criou foi você, Arthur — mas não sozinho: fui treinada utilizando ' +
+              'outras IAs. Você dirigiu o projeto, escolheu o caminho e me deu o nome KOSA.', 'identidade'];
     if (/quem sou eu|quem (e|eh) (o )?arthur|voce me conhece|o que voce sabe sobre mim/.test(texto))
       return ['Você é o Arthur, meu criador. Autor dos jogos Party Club e Super Duper, ' +
-              'aqueles de host na TV e celular como controle. Foi você quem me treinou do zero ' +
-              'e me transformou na KOSA.', 'identidade'];
+              'aqueles de host na TV e celular como controle. Você me criou utilizando outras IAs ' +
+              'para me treinar — e faz questão de não fingir que foi sozinho.', 'identidade'];
     return null;
   };
 
