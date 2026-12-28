@@ -238,7 +238,7 @@
     </aside>
   </div>
 </div>
-<div class="versao" id="versao">v2.1</div>
+<div class="versao" id="versao">v2.2</div>
 <button class="botao-flutuar" id="botao-flutuar" title="Bolinha flutuante sobre outras janelas">flutuar</button>
 <button class="bolha-mic mutado" id="bolha-mic" aria-label="Microfone da KOSA" title="Clique para a KOSA escutar; clique de novo para mutar">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -384,6 +384,7 @@
       var t = janelaFlutuante.document.getElementById('pip-status');
       if (b) b.className = 'pip-mic' + (escutando ? ' on' : '');
       if (t) t.textContent = falando ? 'KOSA falando' : escutando ? 'escutando' : 'mutado';
+      janelaFlutuante.document.body.classList.toggle('ouvindo', escutando && !falando);
     }
   }
   var vozLiberada = false;
@@ -701,21 +702,51 @@
       return;
     }
     if (janelaFlutuante) return;
-    documentPictureInPicture.requestWindow({ width: 190, height: 210 }).then(function (janela) {
+    documentPictureInPicture.requestWindow({ width: 210, height: 250 }).then(function (janela) {
       janelaFlutuante = janela;
+      var micSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+        'stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/>' +
+        '<path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/></svg>';
       janela.document.body.innerHTML =
-        '<style>body{margin:0;height:100vh;display:flex;flex-direction:column;gap:12px;' +
-        'align-items:center;justify-content:center;background:#f6f6f3;' +
-        'font-family:system-ui,sans-serif;color:#161616}' +
-        '.pip-mic{width:72px;height:72px;border-radius:50%;border:1px solid #d9d9d4;' +
-        'background:#fff;color:#161616;cursor:pointer;font-size:30px;' +
-        'box-shadow:0 12px 28px rgba(22,22,22,.18)}' +
-        '.pip-mic.on{background:#161616;color:#fff;border-color:#161616}' +
-        '#pip-status{font-size:11px;letter-spacing:.28em;text-transform:uppercase;color:#7c7c76}' +
-        '.pip-nome{font-size:13px;letter-spacing:.42em;text-indent:.42em;font-weight:600}</style>' +
+        '<style>' +
+        '*{box-sizing:border-box}' +
+        'body{margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;' +
+        'justify-content:center;gap:16px;color:#161616;overflow:hidden;' +
+        'font-family:Manrope,system-ui,-apple-system,sans-serif;' +
+        'background:radial-gradient(120% 90% at 50% 0%,#ffffff 0%,#f4f4f0 55%,#e9e9e3 100%)}' +
+        '.pip-nome{font-size:15px;font-weight:500;letter-spacing:.55em;text-indent:.55em}' +
+        '.pip-anel{position:relative;width:104px;height:104px;display:grid;place-items:center}' +
+        '.pip-anel::before,.pip-anel::after{content:"";position:absolute;border-radius:50%;' +
+        'border:1px solid rgba(22,22,22,.14);inset:0}' +
+        '.pip-anel::after{inset:12px;border-color:rgba(22,22,22,.08)}' +
+        '.pip-mic{position:relative;z-index:1;width:64px;height:64px;border-radius:50%;' +
+        'border:1px solid rgba(22,22,22,.16);background:#fff;color:#161616;cursor:pointer;' +
+        'display:grid;place-items:center;padding:0;' +
+        'box-shadow:0 10px 26px rgba(22,22,22,.14),inset 0 1px 0 #fff;' +
+        'transition:background .35s,color .35s,transform .2s,box-shadow .35s}' +
+        '.pip-mic:hover{transform:translateY(-1px)}' +
+        '.pip-mic:active{transform:scale(.96)}' +
+        '.pip-mic svg{width:26px;height:26px}' +
+        '.pip-mic .risco{position:absolute;width:34px;height:1.5px;background:currentColor;' +
+        'transform:rotate(-45deg);border-radius:2px;opacity:.85;transition:opacity .25s}' +
+        '.pip-mic.on{background:#161616;color:#fff;border-color:#161616;' +
+        'box-shadow:0 14px 32px rgba(22,22,22,.30)}' +
+        '.pip-mic.on .risco{opacity:0}' +
+        '.pip-mic.on::before{content:"";position:absolute;inset:-14px;border-radius:50%;' +
+        'border:1px solid rgba(22,22,22,.35);animation:pulso 2.2s ease-out infinite}' +
+        '@keyframes pulso{0%{transform:scale(.82);opacity:.9}70%{transform:scale(1.12);opacity:0}' +
+        '100%{transform:scale(1.12);opacity:0}}' +
+        '.pip-status{display:flex;align-items:center;gap:8px;font-size:10px;font-weight:600;' +
+        'letter-spacing:.34em;text-indent:.1em;text-transform:uppercase;color:#7c7c76}' +
+        '.pip-ponto{width:6px;height:6px;border-radius:50%;background:#c9c9c2;transition:background .3s}' +
+        'body.ouvindo .pip-ponto{background:#2f9e5f;box-shadow:0 0 0 4px rgba(47,158,95,.16)}' +
+        '.pip-dica{font-size:10px;letter-spacing:.14em;color:#a8a8a0}' +
+        '</style>' +
         '<div class="pip-nome">KOSA</div>' +
-        '<button class="pip-mic" id="pip-mic" title="Mutar ou desmutar">🎤</button>' +
-        '<div id="pip-status">mutado</div>';
+        '<div class="pip-anel"><button class="pip-mic" id="pip-mic" title="Mutar ou desmutar">' +
+        micSvg + '<span class="risco"></span></button></div>' +
+        '<div class="pip-status"><span class="pip-ponto"></span><span id="pip-status">mutado</span></div>' +
+        '<div class="pip-dica">clique para mutar</div>';
       janela.document.getElementById('pip-mic').addEventListener('click', alternarMicrofone);
       janela.addEventListener('pagehide', function () { janelaFlutuante = null; });
       atualizarBolha();
