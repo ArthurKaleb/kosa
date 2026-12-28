@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: jarvis-grande-api
+    runtime: docker
+    plan: free
+    envVars:
+      - key: JARVIS_API_KEY
+        generateValue: true
