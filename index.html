@@ -238,7 +238,7 @@
     </aside>
   </div>
 </div>
-<div class="versao" id="versao">v1.5</div>
+<div class="versao" id="versao">v1.6</div>
 <button class="botao-flutuar" id="botao-flutuar" title="Bolinha flutuante sobre outras janelas">flutuar</button>
 <button class="bolha-mic mutado" id="bolha-mic" aria-label="Microfone da KOSA" title="Clique para a KOSA escutar; clique de novo para mutar">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -437,6 +437,11 @@
       var audio = new Audio('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=pt-BR&q=' +
         encodeURIComponent(trechos[i]));
       i++;
+      // voz mais grave e masculina: desacelera sem preservar o tom
+      audio.playbackRate = 0.84;
+      audio.preservesPitch = false;
+      audio.mozPreservesPitch = false;
+      audio.webkitPreservesPitch = false;
       audio.onended = proximo;
       audio.onerror = proximo;
       audio.play().catch(proximo);
