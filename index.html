@@ -297,6 +297,7 @@
     <div class="papel-nome">KOSA</div>
     <div class="papel-relogio" id="papel-relogio">--:--</div>
     <div class="papel-data" id="papel-data"></div>
+    <div class="papel-data" id="papel-status" style="text-transform:none;letter-spacing:.08em"></div>
   </div>
   <div class="papel-lado esq">Rede neural<br><b>316.568 pesos</b></div>
   <div class="papel-lado dir">Memória<br><b id="papel-fatos">0 fatos</b></div>
@@ -304,7 +305,7 @@
 <script>
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
-<div class="versao" id="versao">v2.3</div>
+<div class="versao" id="versao">v2.4</div>
 <button class="botao-flutuar" id="botao-flutuar" title="Bolinha flutuante sobre outras janelas">flutuar</button>
 <button class="bolha-mic mutado" id="bolha-mic" aria-label="Microfone da KOSA" title="Clique para a KOSA escutar; clique de novo para mutar">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -465,7 +466,19 @@
   });
 
   // ---------- Voz: ela escuta sempre e responde falando ----------
-  var Reconhecimento = window.SpeechRecognition || window.webkitSpeechRecognition;
+  // Desktop (Electron): webkitSpeechRecognition existe mas o servico do
+  // Google falha (erro "network") -> reconhecimento LOCAL pt-BR com Vosk.
+  var modoDesktop = /[?&]desktop=1/.test(location.search);
+  var erroVozFatal = false;
+  function mostrarErroVoz(msg) {
+    erroVozFatal = true; escutando = false;
+    estado.textContent = msg;
+    var ps = document.getElementById('papel-status');
+    if (ps) ps.textContent = msg;
+    atualizarBolha();
+  }
+  var Reconhecimento = modoDesktop ? null
+    : (window.SpeechRecognition || window.webkitSpeechRecognition);
   var reconhecimento = null;
   var escutando = false;      // microfone ligado (não mutado)
   var falando = false;        // KOSA falando agora (não escuta a si mesma)
@@ -733,8 +746,71 @@
     falarReserva(texto, token);
   }
   function ligarReconhecimento() {
-    if (!escutando || falando || !reconhecimento) return;
+    if (!escutando || falando || erroVozFatal) return;
+    if (modoDesktop) { ligarVosk(); return; }
+    if (!reconhecimento) return;
     try { reconhecimento.start(); } catch (e) {}
+  }
+  // ---- Vosk local pt-BR (desktop): modelo pequeno (~32 MB, baixa 1x) ----
+  var vosk = { modelo: null, reconhecedor: null, ctx: null, stream: null, no: null, carregando: false };
+  function carregarScript(src) {
+    return new Promise(function (ok, falha) {
+      var s = document.createElement('script'); s.src = src;
+      s.onload = ok; s.onerror = function () { falha(new Error('script ' + src)); };
+      document.head.appendChild(s);
+    });
+  }
+  function ligarVosk() {
+    if (vosk.ctx) { vosk.ctx.resume().catch(function () {}); return; }
+    if (vosk.carregando) return;
+    vosk.carregando = true;
+    estado.textContent = 'carregando ouvido local (Vosk pt-BR)…';
+    var ps = document.getElementById('papel-status');
+    if (ps) ps.textContent = 'carregando ouvido local…';
+    carregarScript('https://cdn.jsdelivr.net/npm/vosk-browser@0.0.8/dist/vosk.js')
+      .then(function () {
+        return window.Vosk.createModel(
+          'https://huggingface.co/Andesprit/vosk-small/resolve/main/vosk-model-small-pt-0.3.tar.gz');
+      })
+      .then(function (modelo) {
+        vosk.modelo = modelo;
+        return navigator.mediaDevices.getUserMedia({ audio: {
+          echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+      })
+      .then(function (stream) {
+        vosk.stream = stream;
+        vosk.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        vosk.reconhecedor = new vosk.modelo.KaldiRecognizer(vosk.ctx.sampleRate);
+        vosk.reconhecedor.on('result', function (m) {
+          var dito = m && m.result && m.result.text ? m.result.text.trim() : '';
+          bolhaMic.classList.remove('ouvindo-fala');
+          if (dito && escutando && !falando && !ehEco(dito)) perguntar(dito);
+        });
+        vosk.reconhecedor.on('partialresult', function (m) {
+          var parcial = m && m.result && m.result.partial;
+          if (parcial && escutando && !falando) {
+            bolhaMic.classList.add('ouvindo-fala');
+            estado.textContent = 'ouvindo você';
+          }
+        });
+        vosk.no = vosk.ctx.createScriptProcessor(4096, 1, 1);
+        vosk.no.onaudioprocess = function (ev) {
+          if (!escutando || falando) return; // mutado/falando: nao ouve a si mesma
+          try { vosk.reconhecedor.acceptWaveform(ev.inputBuffer); } catch (e) {}
+        };
+        vosk.ctx.createMediaStreamSource(stream).connect(vosk.no);
+        vosk.no.connect(vosk.ctx.destination);
+        vosk.carregando = false;
+        if (ps) ps.textContent = '';
+        estado.textContent = escutando ? 'escutando (local)' : 'aguardando ordens';
+      })
+      .catch(function (e) {
+        vosk.carregando = false;
+        mostrarErroVoz('erro no ouvido local: ' + (e && e.message || e));
+      });
+  }
+  function pararVosk() {
+    if (vosk.ctx) vosk.ctx.suspend().catch(function () {});
   }
   if (Reconhecimento) {
     reconhecimento = new Reconhecimento();
@@ -756,22 +832,22 @@
       }
     };
     reconhecimento.onend = function () {
-      // terminou / silêncio: religa sozinha para continuar escutando
-      if (escutando && !falando) setTimeout(ligarReconhecimento, 250);
+      // terminou / silêncio: religa sozinha (NUNCA apos erro fatal)
+      if (escutando && !falando && !erroVozFatal) setTimeout(ligarReconhecimento, 250);
     };
     reconhecimento.onerror = function (evento) {
-      if (evento.error === 'not-allowed' || evento.error === 'service-not-allowed') {
-        escutando = false;
-        estado.textContent = 'microfone bloqueado no navegador';
-        atualizarBolha();
+      var fatais = ['not-allowed', 'service-not-allowed', 'network', 'audio-capture', 'language-not-supported'];
+      if (fatais.indexOf(evento.error) >= 0) {
+        mostrarErroVoz('erro de voz: ' + evento.error + ' (parou de tentar)');
       }
     };
   }
   function alternarMicrofone() {
-    if (!Reconhecimento) {
+    if (!modoDesktop && !Reconhecimento) {
       responder('Este navegador não escuta voz. Usa o Chrome, Kaleb.');
       return;
     }
+    erroVozFatal = false; // clique novo = tentativa nova, consciente
     escutando = !escutando;
     try { localStorage.setItem('kosa-microfone', escutando ? '1' : '0'); } catch (e) {}
     if (escutando) {
@@ -780,6 +856,7 @@
       ligarReconhecimento();
     } else {
       estado.textContent = 'microfone mutado';
+      if (modoDesktop) pararVosk();
       if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
       falaToken++;
       if (watchdog) { clearTimeout(watchdog); watchdog = null; }
@@ -858,7 +935,7 @@
 
   // Se ele já tinha ligado o microfone antes, tenta religar sozinha
   try {
-    if (localStorage.getItem('kosa-microfone') === '1' && Reconhecimento) {
+    if (localStorage.getItem('kosa-microfone') === '1' && (Reconhecimento || modoDesktop)) {
       escutando = true;
       atualizarBolha();
       ligarReconhecimento();
