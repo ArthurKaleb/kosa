@@ -238,7 +238,7 @@
     </aside>
   </div>
 </div>
-<div class="versao" id="versao">v1.7</div>
+<div class="versao" id="versao">v1.8</div>
 <button class="botao-flutuar" id="botao-flutuar" title="Bolinha flutuante sobre outras janelas">flutuar</button>
 <button class="bolha-mic mutado" id="bolha-mic" aria-label="Microfone da KOSA" title="Clique para a KOSA escutar; clique de novo para mutar">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -437,6 +437,7 @@
       var audio = new Audio('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=pt-BR&q=' +
         encodeURIComponent(trechos[i]));
       i++;
+      audio.playbackRate = 1.15;
       audio.onended = proximo;
       audio.onerror = proximo;
       audio.play().catch(proximo);
@@ -470,7 +471,7 @@
     frases.forEach(function (frase) {
       var fala = new SpeechSynthesisUtterance(frase.trim());
       fala.lang = 'pt-BR';
-      fala.rate = 1.0;
+      fala.rate = 1.18;
       fala.pitch = 0.95;
       fala.volume = 1;
       if (vozes.length) fala.voice = vozes[0];
@@ -545,7 +546,6 @@
       vozLiberada = true;
       estado.textContent = 'escutando';
       ligarReconhecimento();
-      falar('KOSA escutando, Kaleb.');
     } else {
       estado.textContent = 'microfone mutado';
       if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
@@ -557,11 +557,12 @@
   bolhaMic.addEventListener('click', alternarMicrofone);
 
   // Bolinha flutuante sobre outras janelas (Document Picture-in-Picture, Chrome)
-  document.getElementById('botao-flutuar').addEventListener('click', function () {
+  function abrirFlutuante(avisar) {
     if (!('documentPictureInPicture' in window)) {
-      responder('A bolinha flutuante precisa do Chrome no computador, Kaleb.');
+      if (avisar) responder('A bolinha flutuante precisa do Chrome no computador, Kaleb.');
       return;
     }
+    if (janelaFlutuante) return;
     documentPictureInPicture.requestWindow({ width: 190, height: 210 }).then(function (janela) {
       janelaFlutuante = janela;
       janela.document.body.innerHTML =
@@ -581,8 +582,13 @@
       janela.addEventListener('pagehide', function () { janelaFlutuante = null; });
       atualizarBolha();
     }).catch(function () {
-      responder('Não consegui abrir a bolinha flutuante, Kaleb.');
+      if (avisar) responder('Não consegui abrir a bolinha flutuante, Kaleb.');
     });
+  }
+  document.getElementById('botao-flutuar').addEventListener('click', function () { abrirFlutuante(true); });
+  // ao trocar de aba/site com o microfone ligado, a bolinha tenta acompanhar
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden && escutando) abrirFlutuante(false);
   });
 
   // Se ele já tinha ligado o microfone antes, tenta religar sozinha
