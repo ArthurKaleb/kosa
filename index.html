@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>JARVIS Grande — IA própria do Arthur</title>
+<title>JARVIS Sistema — IA própria do Arthur</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, sans-serif; background: #06121f; color: #e6f2fb;
@@ -28,8 +28,8 @@
 </head>
 <body>
 <main>
-  <h1>J.A.R.V.I.S. GRANDE</h1>
-  <p class="sub">Rede neural própria, treinada do zero. Rodando 100% no seu navegador.</p>
+  <h1>J.A.R.V.I.S. SISTEMA</h1>
+  <p class="sub">Versão avançada: rede neural própria + memória, raciocínio em etapas, conhecimento pesquisável e roteador ensemble. Rodando 100% no seu navegador.</p>
   <div id="log"></div>
   <form id="form">
     <input id="inp" placeholder="Dá uma ordem..." autocomplete="off">
@@ -39,12 +39,20 @@
     <p><strong>API no navegador:</strong> esta página expõe
     <code>JarvisAPI.chat("que horas são?")</code>, que devolve
     <code>{ response, intent, confidence, scores }</code>.</p>
-    <p>Para API HTTP com porta aberta, rode <code>api.py</code> num servidor
+    <p>Ele guarda fatos que você conta (no seu navegador), faz contas e
+    lógica em etapas, lembra do contexto da conversa e consulta a base
+    de conhecimento em <code>evolucao/conhecimento/</code>. Testa:
+    “quanto é 1457 dividido por 432?”, “meu jogo favorito é o Party Club”,
+    depois “qual é o meu jogo favorito?”, “o que é fotossíntese?”.</p>
+    <p>O cérebro pré-treinado grande (SmolLM3, 1,9 GB) não roda aqui:
+    ele só existe na versão com servidor (<code>api.py</code> + llama.cpp).
+    Para API HTTP com porta aberta, rode <code>api.py</code> num servidor
     (Render, Railway, Fly.io ou VPS) — o GitHub Pages só serve arquivos,
     ele não executa servidor.</p>
   </section>
 </main>
 <script src="jarvis.js"></script>
+<script src="sistema.js"></script>
 <script>
   var log = document.getElementById('log');
   var inp = document.getElementById('inp');
@@ -62,9 +70,12 @@
     d.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }
   JarvisAPI.ready.then(function () {
-    add('JARVIS Grande online. Cérebro carregado no navegador. Dá uma ordem.', 'bot');
+    add('JARVIS Sistema online. Versão avançada carregada no navegador: memória, ferramentas e conhecimento. Dá uma ordem.', 'bot');
   }).catch(function () {
-    add('Não consegui carregar o modelo-grande.json. Ele precisa estar na mesma pasta desta página.', 'bot');
+    add('Não consegui carregar os modelos. Eles precisam estar na mesma pasta desta página (modelo-grande.json e evolucao/).', 'bot');
+  });
+  document.addEventListener('jarvis-lembrete', function () {
+    add('Lembrete, Arthur! Hora do que você pediu.', 'bot');
   });
   document.getElementById('form').addEventListener('submit', function (e) {
     e.preventDefault();

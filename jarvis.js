@@ -1,4 +1,6 @@
-// JARVIS Grande no navegador — a "API" da versão GitHub Pages.
+// JARVIS Grande no navegador — a rede neural da versão GitHub Pages.
+// A camada avançada (memória, ferramentas, conhecimento, roteador
+// ensemble) fica em sistema.js, que assume o JarvisAPI.chat.
 //
 // O GitHub Pages só serve arquivos estáticos: não existe servidor nem
 // porta aberta lá. Então o modelo roda no navegador de quem visita,
@@ -180,5 +182,10 @@
     return { response: texto, intent: intencao, confidence: confianca, scores: scores.slice(0, 5), model: 'jarvis-grande' };
   }
 
-  window.JarvisAPI = { ready: ready, chat: chat, predict: predict };
+  window.JarvisAPI = { ready: ready, chat: chat, predict: predict,
+                       _vocab: null, _metricas: null };
+  ready.then(function () {
+    window.JarvisAPI._vocab = MODELO.vocab;
+    window.JarvisAPI._metricas = MODELO.metricas;
+  });
 })();

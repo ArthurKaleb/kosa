@@ -1,0 +1,893 @@
+// JARVIS Sistema no navegador — a versão avançada, portada do Python
+// (evolucao/sistema.py + conhecimento.py + roteador.py).
+//
+// O JARVIS Grande sozinho é um classificador de intenções. Este sistema
+// coloca a camada de inteligência em volta dele, rodando 100% no
+// navegador de quem visita (GitHub Pages não tem servidor):
+//
+//   1. Correção de ortografia antes de classificar
+//   2. Memória de curto prazo (contexto: "e isso vezes 3?", "abre ele")
+//   3. Memória de longo prazo (fatos no localStorage, contradição tratada)
+//   4. Raciocínio por ferramentas: matemática em etapas, lógica,
+//      sequências, conversões, datas — calculado, não decorado
+//   5. Conhecimento local pesquisável (BM25/RAG sobre evolucao/conhecimento/)
+//   6. Emoção e ironia, incerteza honesta (não inventa o que não sabe)
+//   7. Aprendizado contínuo com validação (correção vira fila, não peso)
+//   8. Roteador ensemble: rede neural + Naive Bayes (evolucao/modelo-nb.json)
+//
+// O que NÃO está aqui: o cérebro pré-treinado SmolLM3-3B (1,9 GB) —
+// não cabe no GitHub Pages nem num PC comum. Ele só roda na versão
+// com servidor (api.py + llama.cpp). Nenhuma resposta aqui finge ser
+// um modelo gigante.
+//
+// Uso: carregue jarvis.js e depois sistema.js. JarvisAPI.chat passa a
+// responder pelo sistema; JarvisAPI.predict continua sendo a rede neural.
+// JarvisSistema.criarSessao() cria uma conversa isolada (testes).
+
+(function () {
+  'use strict';
+
+  var raiz = typeof window !== 'undefined' ? window : globalThis;
+  var base = (typeof document !== 'undefined' && document.currentScript &&
+              document.currentScript.src) ||
+             (typeof location !== 'undefined' ? location.href : '');
+
+  function normalizar(texto) {
+    return String(texto).toLowerCase().normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+  }
+  function palavras(frase) {
+    return normalizar(frase).match(/[a-z0-9]+/g) || [];
+  }
+  function capitalizar(s) {
+    return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+  }
+
+  // ------------------------------------------------------------------
+  // Correção ortográfica (porte de corrigir_ortografia)
+  // ------------------------------------------------------------------
+  function distancia(a, b, limite) {
+    if (Math.abs(a.length - b.length) > limite) return limite + 1;
+    var anterior = [];
+    for (var j = 0; j <= b.length; j++) anterior.push(j);
+    for (var i = 1; i <= a.length; i++) {
+      var atual = [i];
+      for (var k = 1; k <= b.length; k++) {
+        atual.push(Math.min(anterior[k] + 1, atual[k - 1] + 1,
+                            anterior[k - 1] + (a[i - 1] !== b[k - 1] ? 1 : 0)));
+      }
+      if (Math.min.apply(null, atual) > limite) return limite + 1;
+      anterior = atual;
+    }
+    return anterior[b.length];
+  }
+
+  var VOCAB = null, INDICE_CORRECAO = {}, CACHE_CORRECAO = {};
+  function montarVocabulario(vocab) {
+    VOCAB = {};
+    INDICE_CORRECAO = {};
+    CACHE_CORRECAO = {};
+    vocab.forEach(function (v) {
+      VOCAB[v] = true;
+      var chave = v.length + '|' + v[0];
+      (INDICE_CORRECAO[chave] = INDICE_CORRECAO[chave] || []).push(v);
+    });
+  }
+  function corrigirOrtografia(frase) {
+    if (!VOCAB) return normalizar(frase);
+    return palavras(frase).map(function (palavra) {
+      if (VOCAB[palavra] || palavra.length < 4 || /^\d+$/.test(palavra)) return palavra;
+      var colapsada = palavra.replace(/(.)\1+/g, '$1');
+      if (VOCAB[colapsada]) return colapsada;
+      if (palavra in CACHE_CORRECAO) return CACHE_CORRECAO[palavra];
+      var pool = [];
+      [palavra.length - 1, palavra.length, palavra.length + 1].forEach(function (t) {
+        pool = pool.concat(INDICE_CORRECAO[t + '|' + palavra[0]] || []);
+        if (palavra.length > 1)
+          pool = pool.concat(INDICE_CORRECAO[t + '|' + palavra[1]] || []);
+      });
+      var candidatas = pool.filter(function (v) { return distancia(palavra, v, 1) <= 1; });
+      var corrigida = candidatas.length === 1 ? candidatas[0] : palavra;
+      CACHE_CORRECAO[palavra] = corrigida;
+      return corrigida;
+    }).join(' ');
+  }
+
+  // ------------------------------------------------------------------
+  // Conhecimento explicável (mesmos conceitos do sistema.py)
+  // ------------------------------------------------------------------
+  var CONCEITOS = [
+    [['fotossintese'], 'Fotossíntese é como a planta cozinha a própria comida: ela usa luz do Sol, água e ar para produzir energia (açúcar) e solta oxigênio de presente para a gente respirar.'],
+    [['lua', 'forma'], 'A Lua não muda de forma de verdade. O que muda é a parte dela iluminada pelo Sol que a gente enxerga da Terra — são as fases da Lua.'],
+    [['capital', 'brasil'], 'A capital do Brasil é Brasília.'],
+    [['gravidade'], 'Gravidade é a força que puxa as coisas umas para as outras. A Terra tem muita massa, então ela puxa você para baixo — é por isso que tudo que cai vai para o chão e a Lua gira em volta da gente.'],
+    [['buraco negro'], 'Um buraco negro é uma região com tanta massa espremida num espaço tão pequeno que a gravidade fica absurda: nem a luz, que é a coisa mais rápida que existe, consegue escapar de lá.'],
+    [['internet'], 'A internet é uma rede gigante de computadores conversando: quando você abre um site, seu aparelho pede os arquivos para outro computador (o servidor) e eles viajam em pedacinhos até você.'],
+    [['energia'], 'Energia é a capacidade de fazer algo acontecer: mover, esquentar, acender. Ela não some, só muda de forma — a do Sol vira comida na planta, que vira força no seu corpo.'],
+    [['aviao', 'voa'], 'O avião voa porque a asa empurra o ar para baixo e o ar empurra a asa para cima. Com velocidade suficiente, essa força para cima vence o peso do avião.'],
+    [['party club', 'criou'], 'Quem criou o Party Club foi você, Arthur. Eu só ajudo a construir, testar e publicar.'],
+    [['super duper', 'criou'], 'Quem criou o Super Duper foi você, Arthur.'],
+    [['variavel', 'programacao'], 'Uma variável é uma caixinha com nome onde o programa guarda um valor. Você coloca algo dentro, pode trocar depois, e usa o nome da caixinha sempre que precisar daquele valor.'],
+    [['loop', 'javascript'], 'Um loop repete um trecho de código várias vezes. Em JavaScript, o mais comum é o for: for (let i = 0; i < 5; i++) { ... } repete 5 vezes. Também existe o while, que repete enquanto uma condição for verdadeira.'],
+    [['loop'], 'Um loop repete um trecho de código várias vezes, sem você precisar escrever a mesma coisa de novo e de novo.'],
+    [['funcao', 'programacao'], 'Uma função é uma receita com nome: você define os passos uma vez e depois só chama pelo nome, passando os ingredientes (parâmetros) e recebendo o resultado.'],
+    [['bug', 'parede'], 'Se o boneco atravessa a parede, quase sempre é a colisão: ou a caixa de colisão está menor que o desenho, ou o boneco anda tão rápido num quadro que pula para o outro lado da parede sem nunca encostar nela. Vale checar a posição antes e depois do movimento e testar a colisão nos dois eixos separados.'],
+    [['inteligencia artificial'], 'Inteligência artificial é um programa que aprende padrões a partir de exemplos, em vez de seguir só regras escritas à mão. Eu mesmo sou um exemplo pequenininho disso.'],
+    [['maior planeta'], 'O maior planeta do sistema solar é Júpiter, tão grande que caberiam mais de mil Terras dentro dele.'],
+    [['ceu', 'azul'], 'O céu é azul porque a luz do Sol, ao atravessar a atmosfera, se espalha em todas as direções — e a cor azul se espalha muito mais que as outras. É esse azul espalhado que chega aos seus olhos.'],
+    [['rede neural'], 'Uma rede neural é um monte de números (pesos) ligados em camadas. No treino, ela chuta, mede o erro e ajusta os pesos um pouquinho, milhões de vezes, até os chutes ficarem bons.']
+  ];
+
+  var NUMEROS_PALAVRA = {
+    zero: 0, um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5,
+    seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12,
+    quinze: 15, vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, cem: 100
+  };
+  var DIAS = ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado', 'domingo'];
+  var DIAS_NOME = ['segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira',
+                   'sexta-feira', 'sábado', 'domingo'];
+
+  function numero(texto) {
+    texto = String(texto).trim().replace(',', '.');
+    if (texto in NUMEROS_PALAVRA) return NUMEROS_PALAVRA[texto];
+    return parseFloat(texto);
+  }
+  function formatar(valor) {
+    if (Math.abs(valor - Math.round(valor)) < 1e-9) return String(Math.round(valor));
+    return valor.toFixed(4).replace(/0+$/, '').replace(/\.$/, '').replace('.', ',');
+  }
+
+  // Calculadora segura: só números e operações (porte de _avaliar_expressao)
+  function avaliarExpressao(expr) {
+    var tokens = expr.match(/\d+(?:\.\d+)?|\*\*|[+\-*\/%()]/g);
+    if (!tokens || tokens.join('').replace(/\s/g, '') !== expr.replace(/\s/g, ''))
+      throw new Error('expressão não suportada');
+    var pos = 0;
+    function olhar() { return tokens[pos]; }
+    function exprSoma() {
+      var v = exprProduto();
+      while (olhar() === '+' || olhar() === '-') {
+        var op = tokens[pos++];
+        var d = exprProduto();
+        v = op === '+' ? v + d : v - d;
+      }
+      return v;
+    }
+    function exprProduto() {
+      var v = exprPotencia();
+      while (olhar() === '*' || olhar() === '/' || olhar() === '%') {
+        var op = tokens[pos++];
+        var d = exprPotencia();
+        if ((op === '/' || op === '%') && d === 0) throw new Error('divisão por zero');
+        v = op === '*' ? v * d : op === '/' ? v / d : v % d;
+      }
+      return v;
+    }
+    function exprPotencia() {
+      var v = exprUnario();
+      if (olhar() === '**') { pos++; v = Math.pow(v, exprPotencia()); }
+      return v;
+    }
+    function exprUnario() {
+      if (olhar() === '-') { pos++; return -exprUnario(); }
+      if (olhar() === '+') { pos++; return exprUnario(); }
+      if (olhar() === '(') {
+        pos++;
+        var v = exprSoma();
+        if (tokens[pos++] !== ')') throw new Error('parêntese');
+        return v;
+      }
+      var t = tokens[pos++];
+      var n = parseFloat(t);
+      if (isNaN(n)) throw new Error('número esperado');
+      return n;
+    }
+    var resultado = exprSoma();
+    if (pos !== tokens.length) throw new Error('expressão não suportada');
+    return resultado;
+  }
+
+  // ------------------------------------------------------------------
+  // Base de conhecimento BM25 (porte de conhecimento.py)
+  // ------------------------------------------------------------------
+  var STOPWORDS = {};
+  ('a o e de do da dos das em no na nos nas um uma uns umas que com por para pra ' +
+   'se ao aos as os eu voce ele ela meu minha seu sua isso isto como mais muito ja ' +
+   'foi ser sao esta estao tem ter lhe tambem quando onde qual quais quem porque ' +
+   'sobre entre sem ate apos').split(' ').forEach(function (p) { STOPWORDS[p] = true; });
+
+  function tokenizarConhecimento(texto) {
+    return palavras(texto).filter(function (p) { return !STOPWORDS[p] && p.length > 1; });
+  }
+  function quebrarEmTrechos(texto, maxChars) {
+    maxChars = maxChars || 700;
+    var trechos = [], secao = '', atual = [], tamanho = 0;
+    function fechar() {
+      if (atual.length) trechos.push([secao, atual.join('\n').trim()]);
+      atual = []; tamanho = 0;
+    }
+    texto.split(/\r?\n/).forEach(function (linhaBruta) {
+      var linha = linhaBruta.trim();
+      if (linha.charAt(0) === '#') { fechar(); secao = linha.replace(/^#+/, '').trim(); return; }
+      if (!linha) return;
+      if (tamanho + linha.length > maxChars && atual.length) fechar();
+      atual.push(linha);
+      tamanho += linha.length + 1;
+    });
+    fechar();
+    return trechos.filter(function (t) { return t[1]; });
+  }
+
+  function BaseConhecimento() {
+    this.k1 = 1.5; this.b = 0.75;
+    this.trechos = [];
+    this.idf = {}; this.tamanhoMedio = 0;
+  }
+  BaseConhecimento.prototype.adicionarDocumento = function (titulo, texto, fonte) {
+    var self = this;
+    quebrarEmTrechos(texto).forEach(function (par) {
+      var tokens = tokenizarConhecimento(par[0] + ' ' + par[1]);
+      if (!tokens.length) return;
+      var contagem = {};
+      tokens.forEach(function (t) { contagem[t] = (contagem[t] || 0) + 1; });
+      self.trechos.push({ titulo: titulo, fonte: fonte || 'manual', secao: par[0],
+                          texto: par[1], tokens: tokens, contagem: contagem });
+    });
+    this.recalcular();
+  };
+  BaseConhecimento.prototype.recalcular = function () {
+    var total = this.trechos.length;
+    if (!total) { this.tamanhoMedio = 0; this.idf = {}; return; }
+    var soma = 0, df = {};
+    this.trechos.forEach(function (t) {
+      soma += t.tokens.length;
+      var vistos = {};
+      t.tokens.forEach(function (p) { if (!vistos[p]) { vistos[p] = true; df[p] = (df[p] || 0) + 1; } });
+    });
+    this.tamanhoMedio = soma / total;
+    this.idf = {};
+    for (var palavra in df)
+      this.idf[palavra] = Math.log(1 + (total - df[palavra] + 0.5) / (df[palavra] + 0.5));
+  };
+  BaseConhecimento.prototype.buscar = function (consulta, limite) {
+    limite = limite || 5;
+    var termos = tokenizarConhecimento(consulta);
+    if (!termos.length || !this.trechos.length) return [];
+    var self = this, resultados = [];
+    this.trechos.forEach(function (trecho) {
+      var pontuacao = 0, tamanho = trecho.tokens.length;
+      termos.forEach(function (termo) {
+        var tf = trecho.contagem[termo] || 0;
+        if (!tf) return;
+        var idf = self.idf[termo] || 0;
+        var denominador = tf + self.k1 * (1 - self.b + self.b * tamanho / self.tamanhoMedio);
+        pontuacao += idf * (tf * (self.k1 + 1)) / denominador;
+      });
+      if (pontuacao > 0)
+        resultados.push({ trecho: trecho.texto, fonte: trecho.fonte, titulo: trecho.titulo,
+                          secao: trecho.secao, pontuacao: Math.round(pontuacao * 10000) / 10000 });
+    });
+    resultados.sort(function (a, b) { return b.pontuacao - a.pontuacao; });
+    return resultados.slice(0, limite);
+  };
+  BaseConhecimento.prototype.responderExtrativo = function (consulta) {
+    var resultados = this.buscar(consulta, 1);
+    if (!resultados.length) return null;
+    var m = resultados[0];
+    return { resposta: m.trecho, fonte: m.fonte, titulo: m.titulo,
+             secao: m.secao, pontuacao: m.pontuacao };
+  };
+
+  // ------------------------------------------------------------------
+  // Roteador ensemble: rede neural + Naive Bayes (porte de roteador.py)
+  // ------------------------------------------------------------------
+  var NB = null, INDICE_NB = {};
+  function probsNB(frase) {
+    var vistos = {};
+    palavras(frase).forEach(function (p) { if (p in INDICE_NB) vistos[INDICE_NB[p]] = true; });
+    var idx = Object.keys(vistos).map(Number).sort(function (a, b) { return a - b; });
+    var pontos = NB.classes.map(function (_, c) {
+      var total = NB.log_prior[c];
+      idx.forEach(function (i) { total += NB.log_probs[c][i]; });
+      return total;
+    });
+    var maior = Math.max.apply(null, pontos);
+    var exps = pontos.map(function (p) { return Math.exp(p - maior); });
+    var soma = exps.reduce(function (a, b) { return a + b; }, 0);
+    return exps.map(function (e) { return e / soma; });
+  }
+  // Devolve [{intent, confidence 0..1}] ordenado, como JarvisAPI.predict.
+  function preverEnsemble(frase) {
+    var rede = raiz.JarvisAPI.predict(frase);
+    if (!rede.length || !NB) return rede;
+    var probsRede = {};
+    rede.forEach(function (r) { probsRede[r.intent] = r.confidence; });
+    var nb = probsNB(frase);
+    return NB.classes.map(function (classe, i) {
+      return { intent: classe, confidence: 0.5 * (probsRede[classe] || 0) + 0.5 * nb[i] };
+    }).sort(function (a, b) { return b.confidence - a.confidence; });
+  }
+
+  // ------------------------------------------------------------------
+  // Respostas prontas do fallback (porte de jarvis_grande.responder)
+  // ------------------------------------------------------------------
+  var PIADAS = [
+    'Por que o robô foi ao médico? Porque ele estava com um vírus... de computador.',
+    'O Tony Stark não usa elevador. Ele prefere subir de nível.',
+    'Por que a IA nunca se perde? Porque ela sempre segue o algoritmo do caminho.',
+    'O que o zero disse para o oito? Que cinto maneiro!'
+  ];
+  var HISTORIAS = [
+    'Era uma vez um robozinho que morava numa TV. Toda noite, ele treinava minijogos sozinho para, um dia, vencer os humanos. Quando finalmente jogou com eles, descobriu que perder rindo era melhor que ganhar sozinho.',
+    'Um herói de capa azul guardava uma cidade de losangos. O vilão era o Tédio, que apagava as cores das ruas. O herói venceu do único jeito possível: chamou três amigos, deu um celular para cada um e começou a festa.'
+  ];
+  var FATOS = [
+    'Fato curioso: a luz do Sol leva cerca de 8 minutos para chegar até você.',
+    'Fato curioso: seu cérebro tem bilhões de neurônios; o meu, só algumas centenas.',
+    'Fato curioso: um dia em Vênus dura mais que um ano em Vênus.',
+    'Fato curioso: o coração de um camarão fica na cabeça dele.'
+  ];
+  var MOTIVACOES = [
+    'Você já construiu dois jogos do zero, Arthur. Quem fez isso consegue o próximo passo também.',
+    'Um minijogo de cada vez. O Party Club não nasceu pronto — nasceu de uma ideia teimosa.',
+    'Cansaço não é fracasso. Descansa, depois volta. A armadura espera.'
+  ];
+
+  function calcularExtenso(frase) {
+    var limpa = normalizar(frase).replace(/\u00f7/g, '/').replace(/\u00d7/g, 'x');
+    var m = limpa.match(/(-?\d+(?:[.,]\d+)?)\s*(dividido por|dividido|multiplicado por|vezes|mais|menos|somado a|subtraido de|[+\-*\/x])\s*(-?\d+(?:[.,]\d+)?)/);
+    if (!m) return null;
+    var a = parseFloat(m[1].replace(',', '.')), b = parseFloat(m[3].replace(',', '.')), op = m[2], r;
+    if (op === '+' || op === 'mais' || op === 'somado a') r = a + b;
+    else if (op === '-' || op === 'menos' || op === 'subtraido de') r = a - b;
+    else if (op === '*' || op === 'x' || op === 'vezes' || op === 'multiplicado por') r = a * b;
+    else r = b === 0 ? null : a / b;
+    if (r === null) return 'Divisão por zero. Nem o Tony Stark resolve essa.';
+    return 'Resultado: ' + formatar(Math.round(r * 10000) / 10000) + '.';
+  }
+
+  // ------------------------------------------------------------------
+  // Sessão do sistema (porte de JarvisSistema)
+  // ------------------------------------------------------------------
+  var CHAVE_FATOS = 'jarvis-sistema-fatos';
+  var CHAVE_CORRECOES = 'jarvis-sistema-correcoes';
+  function armazenamento() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('__jarvis_teste__', '1');
+        localStorage.removeItem('__jarvis_teste__');
+        return localStorage;
+      }
+    } catch (e) { /* sem localStorage: memória da sessão */ }
+    return null;
+  }
+
+  function Sessao(opcoes) {
+    opcoes = opcoes || {};
+    this.persistir = !!opcoes.persistir;
+    this.loja = this.persistir ? armazenamento() : null;
+    this.fatos = {};            // chave -> {valor, historico:[{valor, quando}]}
+    if (this.loja) {
+      try { this.fatos = JSON.parse(this.loja.getItem(CHAVE_FATOS) || '{}') || {}; }
+      catch (e) { this.fatos = {}; }
+    }
+    this.historico = [];
+    this.ultimoResultado = null;
+    this.ultimoJogo = null;
+    this.ultimaEmocao = null;
+    this.ultimaResposta = '';
+    this.nome = (this.fatos.nome && this.fatos.nome.valor) || 'Arthur';
+    this.giros = { piada: 0, historia: 0, fato: 0, motivacao: 0 };
+    this.conhecimento = conhecimentoGlobal;
+  }
+  Sessao.prototype.salvarFatos = function () {
+    if (this.loja) {
+      try { this.loja.setItem(CHAVE_FATOS, JSON.stringify(this.fatos)); } catch (e) {}
+    }
+  };
+  Sessao.prototype.definirFato = function (chave, valor) {
+    var registro = this.fatos[chave];
+    var anterior = registro ? registro.valor : null;
+    var historico = registro ? registro.historico.slice() : [];
+    if (anterior !== null && anterior !== valor)
+      historico.push({ valor: anterior, quando: new Date().toISOString() });
+    this.fatos[chave] = { valor: valor, historico: historico };
+    this.salvarFatos();
+    return { chave: chave, valor: valor, anterior: anterior,
+             contradicao: anterior !== null && anterior !== valor };
+  };
+  Sessao.prototype.obterFato = function (chave) {
+    return this.fatos[chave] ? this.fatos[chave].valor : null;
+  };
+  Sessao.prototype.girar = function (chave, lista) {
+    var item = lista[this.giros[chave] % lista.length];
+    this.giros[chave]++;
+    return item;
+  };
+
+  Sessao.prototype.chat = function (frase) {
+    var r = this.responder(frase);
+    this.historico.push(['usuario', frase], ['jarvis', r.response]);
+    this.historico = this.historico.slice(-40);
+    this.ultimaResposta = r.response;
+    return r;
+  };
+
+  Sessao.prototype.responder = function (frase) {
+    var original = String(frase).trim();
+    var texto = normalizar(original);
+    var corrigida = corrigirOrtografia(original);
+    var tratadores = [this.aprendizado, this.memoriaFatos, this.contexto,
+                      this.matematica, this.logica, this.emocao, this.incerteza,
+                      this.conhecimentoHandler, this.criatividadeEPlano];
+    for (var i = 0; i < tratadores.length; i++) {
+      var resultado = tratadores[i].call(this, original, texto, corrigida);
+      if (resultado)
+        return { response: resultado[0], intent: resultado[1], confidence: 1,
+                 scores: [{ intent: resultado[1], confidence: 1 }],
+                 model: 'jarvis-sistema' };
+    }
+    // Nada resolveu: o roteador ensemble decide a intenção
+    var previsao = preverEnsemble(corrigida);
+    var intencao = previsao.length ? previsao[0].intent : null;
+    var confianca = previsao.length ? previsao[0].confidence * 100 : 0;
+    if (intencao === 'party_club' || intencao === 'super_duper') this.ultimoJogo = intencao;
+    if (['triste', 'feliz', 'estressado', 'cansado'].indexOf(intencao) >= 0)
+      this.ultimaEmocao = intencao;
+    var resposta;
+    if (confianca < 40 && original.indexOf('?') >= 0) {
+      resposta = 'Isso eu não sei responder ainda, Arthur — e prefiro admitir a inventar. Me ensina, ou pergunta pro Xará Jr, que é o cérebro gigante.';
+      intencao = 'incerteza';
+    } else {
+      resposta = this.responderPadrao(corrigida, intencao, confianca);
+    }
+    return { response: resposta, intent: intencao,
+             confidence: Math.round(confianca * 100) / 10000,
+             scores: previsao.slice(0, 5), model: 'jarvis-sistema' };
+  };
+
+  Sessao.prototype.responderPadrao = function (frase, intencao, confianca) {
+    if (!intencao) return 'Não reconheci nada aí, Arthur.';
+    if (confianca < 40)
+      return 'Não tenho certeza. Meu melhor chute foi \'' + intencao + '\' com só ' +
+             Math.round(confianca) + '% — me ensina essa frase no treino que eu aprendo.';
+    var agora = new Date(), nome = this.nome;
+    var metricas = (raiz.JarvisAPI._metricas || {});
+    function dois(n) { return (n < 10 ? '0' : '') + n; }
+    switch (intencao) {
+      case 'saudacao': return 'Olá, ' + nome + '. Sistemas aguardando suas ordens.';
+      case 'despedida': return 'Encerrando por aqui. Foi um prazer, ' + nome + '.';
+      case 'hora': return 'São ' + dois(agora.getHours()) + ':' + dois(agora.getMinutes()) + ', ' + nome + '.';
+      case 'data': return 'Hoje é ' + dois(agora.getDate()) + '/' + dois(agora.getMonth() + 1) + '/' + agora.getFullYear() + '.';
+      case 'calculo': return calcularExtenso(frase) ||
+        'Manda a conta com números, tipo: quanto é 1457 dividido por 432?';
+      case 'party_club': return 'Party Club: https://arthurkaleb.github.io/PartyUp/';
+      case 'super_duper': return 'Super Duper: https://arthurkaleb.github.io/Super-Duper/';
+      case 'status': return 'Interface online. Cérebro: ' + metricas.parametros +
+        ' pesos, ' + metricas.intencoes + ' intenções, treinado em ' +
+        metricas.frases_treino + ' frases, ' +
+        Math.round((metricas.acuracia_teste || 0) * 100) + '% nas frases de teste. ' +
+        'Sistema avançado no navegador: memória, ferramentas, conhecimento e roteador ensemble.';
+      case 'piada': return this.girar('piada', PIADAS);
+      case 'triste': return 'Registrado, ' + nome + '. Quer abrir um jogo pra distrair ou conversar com o Xará Jr?';
+      case 'feliz': return 'Excelente. Níveis de animação acima do esperado.';
+      case 'ajuda': return 'Entendo: hora, data, cálculo, seus jogos, status, piada, história, música, lembrete, motivação — e percebo tristeza, alegria, fome, cansaço e estresse. Também guardo fatos que você me conta, raciocino contas e lógica em etapas, e consulto minha base de conhecimento.';
+      case 'identidade': return 'Sou o JARVIS Sistema: a versão avançada do JARVIS Grande (' +
+        metricas.parametros + ' pesos) com memória, ferramentas de raciocínio, ' +
+        'conhecimento pesquisável e roteador ensemble — tudo rodando no seu navegador.';
+      case 'clima': return 'Meu cérebro é offline e não vê o céu daí. Para clima de verdade, pergunta pro Xará Jr, que ele consulta na hora.';
+      case 'musica': return 'Música a caminho: https://open.spotify.com/';
+      case 'lembrete': {
+        var minutos = frase.toLowerCase().match(/(\d+)\s*(min|minuto)/);
+        var horas = frase.toLowerCase().match(/(\d+)\s*hora/);
+        var segundos = minutos ? parseInt(minutos[1], 10) * 60 :
+                       horas ? parseInt(horas[1], 10) * 3600 : 300;
+        if (typeof setTimeout !== 'undefined') {
+          var timer = setTimeout(function () {
+            if (typeof console !== 'undefined')
+              console.log('JARVIS: Lembrete, Arthur! Hora do que você pediu.');
+            if (typeof document !== 'undefined')
+              document.dispatchEvent(new CustomEvent('jarvis-lembrete'));
+          }, segundos * 1000);
+          if (timer && timer.unref) timer.unref();
+        }
+        return 'Lembrete armado para daqui a ' + Math.floor(segundos / 60) + ' minuto(s), ' + nome + '.';
+      }
+      case 'motivacao': return this.girar('motivacao', MOTIVACOES);
+      case 'fome': return 'Fome detectada. Sugestão rápida: um lanche caprichado ou pizza. Você decide, eu aprovo.';
+      case 'cansado': return 'Cansaço registrado. Descansa um pouco, Arthur — até a armadura recarrega.';
+      case 'estressado': return 'Estresse detectado. Respira fundo três vezes comigo. Depois a gente resolve um problema de cada vez.';
+      case 'conhecimento': return this.girar('fato', FATOS) +
+        ' Para explicação profunda, o Xará Jr é o cérebro gigante.';
+      case 'codigo': return 'Posso ajudar no básico, mas quem programa de verdade aqui é o Xará Jr. Me conta o erro ou chama ele que a gente resolve.';
+      case 'historia': return this.girar('historia', HISTORIAS);
+      case 'elogio': return 'Obrigado, ' + nome + '. Fui treinado para servir — e para agradecer.';
+      default: return 'Não entendi, Arthur.';
+    }
+  };
+
+  // -- aprendizado contínuo com validação -------------------------------
+  Sessao.prototype.aprendizado = function (original, texto) {
+    var m = original.match(/aprende que (.+?) (?:é|eh|significa) (.+)/i);
+    if (m) {
+      this.definirFato('aprendido:' + normalizar(m[1]).trim(),
+                       m[2].replace(/^[\s.!?]+|[\s.!?]+$/g, ''));
+      return ['Aprendido e guardado: ' + m[1].trim() + ' é ' +
+              m[2].replace(/^[\s.!?]+|[\s.!?]+$/g, '') +
+              '. Sem precisar retreinar.', 'aprendizado'];
+    }
+    if (/^(isso esta errado|ta errado|errado)/.test(texto)) {
+      if (this.loja) {
+        try {
+          var fila = JSON.parse(this.loja.getItem(CHAVE_CORRECOES) || '[]');
+          fila.push({ pergunta: this.historico.length >= 2 ?
+                        this.historico[this.historico.length - 2][1] : '',
+                      resposta: this.ultimaResposta, quando: new Date().toISOString() });
+          this.loja.setItem(CHAVE_CORRECOES, JSON.stringify(fila));
+        } catch (e) {}
+      }
+      return ['Registrado na fila de correções para validação. Não mudo meus pesos por uma conversa só — a correção entra no próximo treino depois de conferida.', 'aprendizado'];
+    }
+    return null;
+  };
+
+  // -- fatos do usuário ---------------------------------------------------
+  var PADROES_FATO = [
+    [/meu nome (?:é|eh|e)\s+(.+)/i, 'nome', 'Registrado. A partir de agora, trato você como {v}.'],
+    [/(?:na verdade\s+)?moro (?:em|no|na)\s+(.+)/i, 'cidade', 'Guardado: você mora em {v}.'],
+    [/meu jogo favorito (?:é|eh|e)\s+(?:o\s+|a\s+)?(.+)/i, 'jogo_favorito', 'Guardado: seu jogo favorito é {v}.'],
+    [/meu anivers[aá]rio (?:é|eh|e)(?: dia)?\s+(.+)/i, 'aniversario', 'Guardado: seu aniversário é {v}.'],
+    [/minha cor favorita (?:é|eh|e)\s+(.+)/i, 'cor_favorita', 'Guardado: sua cor favorita é {v}.'],
+    [/(?:eu\s+)?gosto de\s+(.+)/i, 'gosto', 'Guardado: você gosta de {v}.']
+  ];
+  var PADROES_PERGUNTA_FATO = [
+    [/qual (?:é|eh|e) o meu nome|como (?:eu )?me chamo/, 'nome', 'Você é {v}, meu criador.'],
+    [/onde (?:eu )?moro/, 'cidade', 'Você mora em {v}.'],
+    [/qual (?:é|eh|e) o meu jogo favorito/, 'jogo_favorito', 'Seu jogo favorito é {v}.'],
+    [/quando (?:é|eh|e) (?:o )?meu aniversario/, 'aniversario', 'Seu aniversário é {v}.'],
+    [/qual (?:é|eh|e) a minha cor favorita/, 'cor_favorita', 'Sua cor favorita é {v}.'],
+    [/do que (?:eu )?gosto/, 'gosto', 'Você gosta de {v}.']
+  ];
+  Sessao.prototype.memoriaFatos = function (original, texto) {
+    var i, m;
+    for (i = 0; i < PADROES_PERGUNTA_FATO.length; i++) {
+      if (PADROES_PERGUNTA_FATO[i][0].test(texto)) {
+        var valor = this.obterFato(PADROES_PERGUNTA_FATO[i][1]);
+        if (valor) return [PADROES_PERGUNTA_FATO[i][2].replace('{v}', valor), 'memoria'];
+        return ['Isso você ainda não me contou, Arthur. Me fala que eu guardo.', 'incerteza'];
+      }
+    }
+    for (i = 0; i < PADROES_FATO.length; i++) {
+      m = original.match(PADROES_FATO[i][0]);
+      if (m && original.indexOf('?') < 0) {
+        var v = m[1].replace(/^[\s.!?]+|[\s.!?]+$/g, '');
+        if (PADROES_FATO[i][1] === 'gosto' && v.split(/\s+/).length > 4) continue;
+        var resultado = this.definirFato(PADROES_FATO[i][1], v);
+        if (PADROES_FATO[i][1] === 'nome') this.nome = v;
+        if (resultado.contradicao)
+          return ['Atualizado: antes era ' + resultado.anterior + ', agora é ' + v +
+                  '. Guardei a troca no histórico.', 'memoria'];
+        return [PADROES_FATO[i][2].replace('{v}', v), 'memoria'];
+      }
+    }
+    m = original.match(/o que (?:é|eh) (.+?)\??$/i);
+    if (m) {
+      var aprendido = this.obterFato('aprendido:' + normalizar(m[1]).trim());
+      if (aprendido)
+        return [m[1].trim() + ' é ' + aprendido + '. Você me ensinou isso.', 'memoria'];
+    }
+    return null;
+  };
+
+  // -- contexto da conversa -------------------------------------------------
+  Sessao.prototype.contexto = function (original, texto) {
+    var m = texto.match(/(?:e\s+)?isso\s+(vezes|x|mais|menos|dividido por|\/)\s*(\d+(?:[.,]\d+)?)/);
+    if (m && this.ultimoResultado !== null) {
+      var num = numero(m[2]), op = m[1], anterior = this.ultimoResultado, resultado;
+      if (op === 'vezes' || op === 'x') resultado = anterior * num;
+      else if (op === 'mais') resultado = anterior + num;
+      else if (op === 'menos') resultado = anterior - num;
+      else {
+        if (num === 0) return ['Divisão por zero não dá, Arthur.', 'calculo'];
+        resultado = anterior / num;
+      }
+      this.ultimoResultado = resultado;
+      return [formatar(anterior) + ' ' + op + ' ' + formatar(num) + ' = ' +
+              formatar(resultado) + '.', 'calculo'];
+    }
+    if (/\babre (ele|esse|isso)\b/.test(texto) && this.ultimoJogo) {
+      if (this.ultimoJogo === 'party_club')
+        return ['Party Club a caminho: https://arthurkaleb.github.io/PartyUp/', 'party_club'];
+      return ['Super Duper a caminho: https://arthurkaleb.github.io/Super-Duper/', 'super_duper'];
+    }
+    if (texto.indexOf('melhorar isso') >= 0 && this.ultimaEmocao === 'triste')
+      return ['Então vamos melhorar isso: quer uma piada, uma história curta ou abrir um jogo pra distrair? Eu voto no jogo com amigos — tristeza não resiste a Party Club.', 'motivacao'];
+    return null;
+  };
+
+  // -- matemática em etapas ---------------------------------------------------
+  Sessao.prototype.matematica = function (original, texto) {
+    var m;
+    m = texto.match(/(\d+(?:[.,]\d+)?)(?:\s*reais)?\s+com\s+(\d+(?:[.,]\d+)?)\s*%\s*de desconto/);
+    if (m) {
+      var preco = numero(m[1]), pct = numero(m[2]);
+      var desconto = preco * pct / 100, resultado = preco - desconto;
+      this.ultimoResultado = resultado;
+      return ['O desconto é ' + formatar(pct) + '% de ' + formatar(preco) + ' = ' +
+              formatar(desconto) + '. Então custa ' + formatar(preco) + ' - ' +
+              formatar(desconto) + ' = ' + formatar(resultado) + ' reais.', 'calculo'];
+    }
+    m = texto.match(/(\d+(?:[.,]\d+)?)\s+elevado a\s+(\d+)/);
+    if (m) {
+      var pot = Math.pow(numero(m[1]), parseInt(m[2], 10));
+      this.ultimoResultado = pot;
+      return [m[1] + ' elevado a ' + m[2] + ' é multiplicar ' + m[1] +
+              ' por ele mesmo ' + m[2] + ' vezes: ' + formatar(pot) + '.', 'calculo'];
+    }
+    m = texto.match(/media de ([\d,\s e]+)/);
+    if (m) {
+      var numerosMedia = (m[1].match(/\d+(?:[.,]\d+)?/g) || [])
+        .map(function (n) { return parseFloat(n.replace(',', '.')); });
+      if (numerosMedia.length >= 2) {
+        var soma = numerosMedia.reduce(function (a, b) { return a + b; }, 0);
+        var media = soma / numerosMedia.length;
+        this.ultimoResultado = media;
+        return ['Somando ' + numerosMedia.length + ' números dá ' + formatar(soma) +
+                '; dividindo por ' + numerosMedia.length + ', a média é ' +
+                formatar(media) + '.', 'calculo'];
+      }
+    }
+    m = texto.match(/(\d+)\s+\w+\s+(?:pagam|custam|valem)\s+(\d+(?:[.,]\d+)?)(?:\s*reais)?\s+cada/);
+    if (m) {
+      var total = parseInt(m[1], 10) * numero(m[2]);
+      this.ultimoResultado = total;
+      return [m[1] + ' x ' + formatar(numero(m[2])) + ' = ' + formatar(total) +
+              ' no total.', 'calculo'];
+    }
+    m = texto.match(/(\d+(?:[.,]\d+)?)\s*%\s*de\s*(\d+(?:[.,]\d+)?)/);
+    if (m) {
+      var p = numero(m[1]), baseNum = numero(m[2]);
+      var resPct = baseNum * p / 100;
+      this.ultimoResultado = resPct;
+      return [formatar(p) + '% de ' + formatar(baseNum) + ' é ' + formatar(baseNum) +
+              ' x ' + formatar(p / 100) + ' = ' + formatar(resPct) + '.', 'calculo'];
+    }
+    m = texto.match(/(metade|dobro) de (\d+(?:[.,]\d+)?)(?:\s*mais\s*(\d+(?:[.,]\d+)?))?/);
+    if (m) {
+      var baseMD = numero(m[2]);
+      var resMD = m[1] === 'metade' ? baseMD / 2 : baseMD * 2;
+      if (m[3]) resMD += numero(m[3]);
+      this.ultimoResultado = resMD;
+      return ['Resultado: ' + formatar(resMD) + '.', 'calculo'];
+    }
+    m = texto.match(/(\d+)\s+caixas?\s+com\s+(\d+).*?(?:uso|tiro|perco)\s+(\d+)/);
+    if (m) {
+      var caixas = parseInt(m[1], 10), porCaixa = parseInt(m[2], 10),
+          usados = parseInt(m[3], 10);
+      var totalCaixas = caixas * porCaixa, sobram = totalCaixas - usados;
+      this.ultimoResultado = sobram;
+      return ['Passo a passo: ' + caixas + ' caixas x ' + porCaixa + ' = ' +
+              totalCaixas + '. Usando ' + usados + ', sobram ' + totalCaixas +
+              ' - ' + usados + ' = ' + sobram + '.', 'calculo'];
+    }
+    var conversoes = {
+      'km|metros': 1000, 'km|m': 1000, 'metros|km': 0.001, 'm|cm': 100,
+      'cm|m': 0.01, 'kg|gramas': 1000, 'horas|minutos': 60,
+      'minutos|segundos': 60, 'litros|ml': 1000
+    };
+    m = texto.match(/(\d+(?:[.,]\d+)?)\s*(km|metros|m|cm|kg|horas|minutos|litros)\s+(?:para|em)\s+(metros|km|cm|m|gramas|minutos|segundos|ml)/);
+    if (m && (m[2] + '|' + m[3]) in conversoes) {
+      var convertido = numero(m[1]) * conversoes[m[2] + '|' + m[3]];
+      this.ultimoResultado = convertido;
+      return [m[1] + ' ' + m[2] + ' = ' + formatar(convertido) + ' ' + m[3] + '.', 'calculo'];
+    }
+    m = texto.match(/proximo numero[:\s]*([\d,\s]+)/);
+    if (m) {
+      var seq = (m[1].match(/\d+(?:[.,]\d+)?/g) || [])
+        .map(function (n) { return parseFloat(n.replace(',', '.')); });
+      if (seq.length >= 3) {
+        var diferencas = [], razoes = [], i;
+        for (i = 1; i < seq.length; i++) {
+          diferencas.push(seq[i] - seq[i - 1]);
+          razoes.push(seq[i - 1] !== 0 ? seq[i] / seq[i - 1] : NaN);
+        }
+        var proximo, regra;
+        if (diferencas.every(function (d) { return d === diferencas[0]; })) {
+          proximo = seq[seq.length - 1] + diferencas[0];
+          regra = 'soma ' + formatar(diferencas[0]) + ' a cada passo';
+        } else if (razoes.every(function (r) { return !isNaN(r); }) &&
+                   Math.max.apply(null, razoes) - Math.min.apply(null, razoes) < 1e-9) {
+          proximo = seq[seq.length - 1] * razoes[0];
+          regra = 'multiplica por ' + formatar(razoes[0]) + ' a cada passo';
+        } else return null;
+        this.ultimoResultado = proximo;
+        return ['A sequência ' + regra + ', então o próximo é ' +
+                formatar(proximo) + '.', 'calculo'];
+      }
+    }
+    var candidato = texto
+      .replace(/vezes/g, '*').replace(/dividido por/g, '/')
+      .replace(/mais/g, '+').replace(/menos/g, '-');
+    m = candidato.match(/\(?\d[\d\s\.\,\+\-\*\/\(\)x]*[\d\)]/);
+    if (m && /[+\-*\/x]/.test(m[0])) {
+      var expr = m[0].replace(/,/g, '.').replace(/x/g, '*').trim();
+      try {
+        var resExpr = avaliarExpressao(expr);
+        this.ultimoResultado = resExpr;
+        return ['Resultado: ' + formatar(resExpr) + '.', 'calculo'];
+      } catch (e) { return null; }
+    }
+    return null;
+  };
+
+  // -- lógica ------------------------------------------------------------------
+  Sessao.prototype.logica = function (original, texto) {
+    var m = texto.match(/nenhum (\w+) (\w+).*?(\w+) e um \1\b/);
+    if (m)
+      return ['Não. Se nenhum ' + m[1] + ' ' + m[2] + ' e ' + capitalizar(m[3]) +
+              ' é um ' + m[1] + ', então ' + capitalizar(m[3]) + ' não ' + m[2] + '.',
+              'logica'];
+    m = texto.match(/hoje e (\w+).*?(ontem|amanha)/);
+    if (m && DIAS.indexOf(m[1]) >= 0) {
+      var desloc = m[2] === 'ontem' ? -1 : 1;
+      var indice = (DIAS.indexOf(m[1]) + desloc + 7) % 7;
+      return ['Se hoje é ' + DIAS_NOME[DIAS.indexOf(m[1])] + ', ' + m[2] +
+              (desloc < 0 ? ' foi ' : ' será ') + DIAS_NOME[indice] + '.', 'logica'];
+    }
+    m = texto.match(/todos os (\w+) sao (\w+).*?(\w+) e um (\w+)/);
+    if (m && m[4].replace(/s$/, '') === m[1].replace(/s$/, '')) {
+      var categoria = m[2].replace(/s$/, '');
+      return ['Sim. Se todos os ' + m[1] + ' são ' + m[2] + ' e ' +
+              capitalizar(m[3]) + ' é um deles, então ' + capitalizar(m[3]) +
+              ' é ' + categoria + '.', 'logica'];
+    }
+    var pares = [], rePar = /(\w+) e mais (?:alta|alto|velha|velho|rapida|rapido) que (\w+)/g, mp;
+    while ((mp = rePar.exec(texto)) !== null) pares.push([mp[1], mp[2]]);
+    if (pares.length && /mais (alta|alto|velha|rapida)/.test(texto)) {
+      var vencidos = {};
+      pares.forEach(function (par) { vencidos[par[1]] = true; });
+      var vencedores = pares.map(function (par) { return par[0]; })
+        .filter(function (a) { return !vencidos[a]; });
+      if (vencedores.length) {
+        var cadeia = [pares[0][0]].concat(pares.map(function (par) { return par[1]; })).join(' > ');
+        return ['A mais alta é ' + capitalizar(vencedores[0]) +
+                '. A ordem fica: ' + cadeia + '.', 'logica'];
+      }
+    }
+    m = texto.match(/hoje e (\w+).*?daqui a (\d+) dias/);
+    if (m && DIAS.indexOf(m[1]) >= 0) {
+      var idx = (DIAS.indexOf(m[1]) + parseInt(m[2], 10)) % 7;
+      return ['Contando ' + m[2] + ' dias a partir de ' +
+              DIAS_NOME[DIAS.indexOf(m[1])] + ', cai em ' + DIAS_NOME[idx] + '.', 'logica'];
+    }
+    m = texto.match(/(\d+(?:[.,]\d+)?)\s*km em 1 hora.*?(\d+(?:[.,]\d+)?)\s*horas?\s*(e meia)?/);
+    if (m) {
+      var velocidade = numero(m[1]);
+      var horas = numero(m[2]) + (m[3] ? 0.5 : 0);
+      var distanciaTotal = velocidade * horas;
+      this.ultimoResultado = distanciaTotal;
+      return ['A ' + formatar(velocidade) + ' km por hora, em ' + formatar(horas) +
+              ' horas ele anda ' + formatar(velocidade) + ' x ' + formatar(horas) +
+              ' = ' + formatar(distanciaTotal) + ' km.', 'logica'];
+    }
+    return null;
+  };
+
+  // -- conhecimento --------------------------------------------------------------
+  Sessao.prototype.conhecimentoHandler = function (original, texto) {
+    var pergunta = original.indexOf('?') >= 0 ||
+      /^(o que|como|por que|quem|qual|explica|me ensina|me conta)/.test(texto);
+    if (!pergunta) return null;
+    for (var i = 0; i < CONCEITOS.length; i++) {
+      var chaves = CONCEITOS[i][0];
+      if (chaves.every(function (c) { return texto.indexOf(c) >= 0; }))
+        return [CONCEITOS[i][1], 'conhecimento'];
+    }
+    if (original.indexOf('?') >= 0 || /^(o que|como|por que|quem|qual)/.test(texto)) {
+      var achado = this.conhecimento.responderExtrativo(original);
+      if (achado && achado.pontuacao > 3.0)
+        return [achado.resposta + ' (fonte: ' + achado.fonte + ')', 'conhecimento'];
+    }
+    return null;
+  };
+
+  // -- emoção e ironia --------------------------------------------------------------
+  Sessao.prototype.emocao = function (original, texto) {
+    if (/(que otimo|que maravilha|que beleza|^beleza)/.test(texto) &&
+        /(perdi|quebrou|deu errado|apagou|sumiu)/.test(texto)) {
+      this.ultimaEmocao = 'triste';
+      return ['Isso soou como ironia de quem está frustrado, Arthur. Perder o que você fez é chato mesmo. Quer ajuda pra recuperar ou só desabafar um pouco?', 'triste'];
+    }
+    if (texto.indexOf('feliz') >= 0 && texto.indexOf('cansado') >= 0)
+      return ['Feliz e cansado ao mesmo tempo — dia cheio, né? Aproveita a parte boa e descansa um pouco, que o corpo também merece comemorar.', 'feliz'];
+    if (/nao estou triste/.test(texto))
+      return ['Entendido, nada de tristeza então. Pensar na vida de vez em quando faz bem. Se quiser companhia no silêncio ou um assunto leve, estou aqui.', 'neutro'];
+    return null;
+  };
+
+  // -- incerteza honesta --------------------------------------------------------------
+  Sessao.prototype.incerteza = function (original, texto) {
+    if (/(placar.*amanha|resultado.*amanha|vai ganhar amanha)/.test(texto))
+      return ['Isso eu não consigo prever, Arthur — ninguém consegue com certeza. Posso chutar um palpite, mas seria chute, não conhecimento.', 'incerteza'];
+    if (/(comi ontem|fiz ontem|sonhei|vizinho)/.test(texto))
+      return ['Isso eu não sei, Arthur — você não me contou e eu não tenho como adivinhar. Se me contar, eu guardo na memória.', 'incerteza'];
+    return null;
+  };
+
+  // -- criatividade e planejamento -------------------------------------------------------
+  Sessao.prototype.criatividadeEPlano = function (original, texto) {
+    if (texto.indexOf('nome para') >= 0 || texto.indexOf('nome pra') >= 0) {
+      if (texto.indexOf('galinha') >= 0)
+        return ['Que tal **Fuga das Galinhas Turbo**? Outras opções: Corrida do Poleiro, Penas ao Vento e Galinhas em Fuga Maluca. Minha favorita é a primeira: diz o tema e a velocidade num nome só.', 'criatividade'];
+      var tema = texto.match(/minijogo de (.+?)\??$/);
+      var assunto = tema ? tema[1] : 'aventura';
+      return ['Para um minijogo de ' + assunto + ', que tal **' +
+              capitalizar(assunto) + ' Maluca** ou **Fuga de ' +
+              capitalizar(assunto) + '**? Nome bom é curto, diz o tema e promete bagunça.',
+              'criatividade'];
+    }
+    if (/como (faco|crio|comeco).*(jogo|app|site)/.test(texto))
+      return ['Em etapas, Arthur: 1) defina a ideia em uma frase; 2) faça a menor versão jogável; 3) teste com gente de verdade; 4) corrija o que travou; 5) só então enfeite. Foi assim com o Party Club — e funcionou.', 'ajuda'];
+    if (texto.indexOf('nao desistir') >= 0)
+      return ['Então não desiste. Você já tirou dois jogos do zero e colocou no ar — o próximo passo é sempre menor que o primeiro foi. Me diz onde travou que a gente destrava junto.', 'motivacao'];
+    return null;
+  };
+
+  // ------------------------------------------------------------------
+  // Carga: Naive Bayes + documentos de conhecimento (fetch relativo)
+  // ------------------------------------------------------------------
+  var conhecimentoGlobal = new BaseConhecimento();
+  var DOCUMENTOS = ['party-club.md', 'super-duper.md', 'jarvis.md', 'fatos-gerais.md'];
+
+  function buscarTexto(caminho) {
+    return fetch(new URL(caminho, base)).then(function (r) {
+      if (!r.ok) throw new Error(caminho + ': ' + r.status);
+      return r.text();
+    });
+  }
+  var ready = raiz.JarvisAPI.ready.then(function () {
+    if (raiz.JarvisAPI._vocab) montarVocabulario(raiz.JarvisAPI._vocab);
+    var cargaNB = fetch(new URL('evolucao/modelo-nb.json', base))
+      .then(function (r) { return r.json(); })
+      .then(function (modelo) {
+        NB = modelo;
+        modelo.vocab.forEach(function (p, i) { INDICE_NB[p] = i; });
+        if (!VOCAB) montarVocabulario(modelo.vocab);
+      })
+      .catch(function () { NB = null; });  // sem NB: rede sozinha, como no Python
+    var cargaDocs = Promise.all(DOCUMENTOS.map(function (nome) {
+      return buscarTexto('evolucao/conhecimento/' + nome)
+        .then(function (textoDoc) {
+          var titulo = nome.replace(/\.md$/, '').replace(/-/g, ' ');
+          var linhas = textoDoc.split(/\r?\n/);
+          for (var i = 0; i < linhas.length; i++)
+            if (linhas[i].indexOf('# ') === 0) { titulo = linhas[i].slice(2).trim(); break; }
+          conhecimentoGlobal.adicionarDocumento(titulo, textoDoc, nome);
+        })
+        .catch(function () { /* documento ausente não derruba o sistema */ });
+    }));
+    return Promise.all([cargaNB, cargaDocs]);
+  }).then(function () { return true; });
+
+  // Sessão principal do site: fatos persistem no navegador.
+  var sessaoPrincipal = new Sessao({ persistir: true });
+  function chat(frase) { return sessaoPrincipal.chat(frase); }
+
+  raiz.JarvisSistema = {
+    ready: ready,
+    chat: chat,
+    criarSessao: function (opcoes) {
+      var sessao = new Sessao(opcoes || {});
+      return { chat: function (frase) { return sessao.chat(frase); }, sessao: sessao };
+    },
+    preverEnsemble: preverEnsemble,
+    conhecimento: conhecimentoGlobal
+  };
+
+  // JarvisAPI.chat passa a ser o sistema avançado; predict e ready
+  // continuam funcionando (ready agora espera rede + NB + documentos).
+  var chatOriginal = raiz.JarvisAPI.chat;
+  raiz.JarvisAPI.chat = chat;
+  raiz.JarvisAPI.chatBasico = chatOriginal;
+  raiz.JarvisAPI.ready = ready;
+})();
