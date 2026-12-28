@@ -152,6 +152,35 @@
     .grade { grid-template-columns: 1fr 1fr; align-items: start; }
     .centro { grid-column: 1 / -1; order: -1; }
   }
+  .bolha-mic {
+    position: fixed; right: 26px; bottom: 24px; z-index: 60;
+    width: 58px; height: 58px; border-radius: 50%; cursor: pointer;
+    background: var(--tinta); color: #fff; border: 0;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 14px 34px rgba(22,22,22,.28);
+    transition: transform .2s, background .2s, opacity .2s;
+  }
+  .bolha-mic:hover { transform: scale(1.06); }
+  .bolha-mic svg { width: 24px; height: 24px; }
+  .bolha-mic .risco { display: none; }
+  .bolha-mic.mutado { background: #fff; color: var(--tinta); border: 1px solid #d9d9d4; }
+  .bolha-mic.mutado .risco { display: block; }
+  .bolha-mic.escutando::after {
+    content: ''; position: absolute; inset: -6px; border-radius: 50%;
+    border: 2px solid rgba(22,22,22,.45); animation: onda 1.8s ease-out infinite;
+  }
+  .bolha-mic.ouvindo-fala { background: #2e7d32; }
+  @keyframes onda {
+    0% { transform: scale(.85); opacity: 1; }
+    100% { transform: scale(1.25); opacity: 0; }
+  }
+  .botao-flutuar {
+    position: fixed; right: 38px; bottom: 94px; z-index: 60;
+    background: transparent; border: 0; cursor: pointer; color: var(--suave);
+    font: inherit; font-size: 11px; letter-spacing: .22em; text-transform: uppercase;
+    padding: 6px 2px; border-bottom: 1px solid transparent; transition: all .2s;
+  }
+  .botao-flutuar:hover { color: var(--tinta); border-bottom-color: var(--tinta); }
 </style>
 </head>
 <body>
@@ -203,6 +232,15 @@
     </aside>
   </div>
 </div>
+<button class="botao-flutuar" id="botao-flutuar" title="Bolinha flutuante sobre outras janelas">flutuar</button>
+<button class="bolha-mic mutado" id="bolha-mic" aria-label="Microfone da KOSA" title="Clique para a KOSA escutar; clique de novo para mutar">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+    <path d="M5 11a7 7 0 0 0 14 0"></path>
+    <line x1="12" y1="18" x2="12" y2="21"></line>
+    <line class="risco" x1="4" y1="4" x2="20" y2="20"></line>
+  </svg>
+</button>
 <button class="tres-pontos" id="tres-pontos" aria-label="Histórico do chat" title="Histórico do chat">···</button>
 <div class="historico" id="historico"><div class="conteudo"><h2>Histórico</h2><div id="log"></div></div></div>
 
@@ -265,6 +303,7 @@
   function responder(texto, meta) {
     add(texto, 'bot', meta);
     mostrarEmLinha(texto);
+    if (escutando && typeof falar === 'function') falar(texto);
   }
   function atualizarMemoria() {
     var qtd = 0;
@@ -319,6 +358,142 @@
   document.addEventListener('jarvis-lembrete', function () {
     responder('Lembrete, Kaleb! Hora do que você pediu.');
   });
+
+  // ---------- Voz: ela escuta sempre e responde falando ----------
+  var Reconhecimento = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var reconhecimento = null;
+  var escutando = false;      // microfone ligado (não mutado)
+  var falando = false;        // KOSA falando agora (não escuta a si mesma)
+  var bolhaMic = document.getElementById('bolha-mic');
+  var janelaFlutuante = null;
+
+  function atualizarBolha() {
+    bolhaMic.classList.toggle('mutado', !escutando);
+    bolhaMic.classList.toggle('escutando', escutando && !falando);
+    if (janelaFlutuante && !janelaFlutuante.closed) {
+      var b = janelaFlutuante.document.getElementById('pip-mic');
+      var t = janelaFlutuante.document.getElementById('pip-status');
+      if (b) b.className = 'pip-mic' + (escutando ? ' on' : '');
+      if (t) t.textContent = falando ? 'KOSA falando' : escutando ? 'escutando' : 'mutado';
+    }
+  }
+  function falar(texto) {
+    if (!('speechSynthesis' in window)) return;
+    speechSynthesis.cancel();
+    var fala = new SpeechSynthesisUtterance(texto);
+    fala.lang = 'pt-BR';
+    fala.rate = 1.02;
+    var vozes = speechSynthesis.getVoices().filter(function (v) {
+      return v.lang && v.lang.toLowerCase().indexOf('pt') === 0;
+    });
+    if (vozes.length) fala.voice = vozes[0];
+    fala.onstart = function () {
+      falando = true;
+      estado.textContent = 'falando';
+      if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
+      atualizarBolha();
+    };
+    fala.onend = fala.onerror = function () {
+      falando = false;
+      estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
+      atualizarBolha();
+      ligarReconhecimento();
+    };
+    speechSynthesis.speak(fala);
+  }
+  function ligarReconhecimento() {
+    if (!escutando || falando || !reconhecimento) return;
+    try { reconhecimento.start(); } catch (e) {}
+  }
+  if (Reconhecimento) {
+    reconhecimento = new Reconhecimento();
+    reconhecimento.lang = 'pt-BR';
+    reconhecimento.continuous = true;
+    reconhecimento.interimResults = true;
+    reconhecimento.onresult = function (evento) {
+      for (var i = evento.resultIndex; i < evento.results.length; i++) {
+        var resultado = evento.results[i];
+        if (resultado.isFinal) {
+          bolhaMic.classList.remove('ouvindo-fala');
+          var dito = resultado[0].transcript.trim();
+          if (dito && !falando) perguntar(dito);
+        } else {
+          // começou a falar
+          bolhaMic.classList.add('ouvindo-fala');
+          estado.textContent = 'ouvindo você';
+        }
+      }
+    };
+    reconhecimento.onend = function () {
+      // terminou / silêncio: religa sozinha para continuar escutando
+      if (escutando && !falando) setTimeout(ligarReconhecimento, 250);
+    };
+    reconhecimento.onerror = function (evento) {
+      if (evento.error === 'not-allowed' || evento.error === 'service-not-allowed') {
+        escutando = false;
+        estado.textContent = 'microfone bloqueado no navegador';
+        atualizarBolha();
+      }
+    };
+  }
+  function alternarMicrofone() {
+    if (!Reconhecimento) {
+      responder('Este navegador não escuta voz. Usa o Chrome, Kaleb.');
+      return;
+    }
+    escutando = !escutando;
+    try { localStorage.setItem('kosa-microfone', escutando ? '1' : '0'); } catch (e) {}
+    if (escutando) {
+      estado.textContent = 'escutando';
+      ligarReconhecimento();
+    } else {
+      estado.textContent = 'microfone mutado';
+      if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
+      speechSynthesis && speechSynthesis.cancel();
+      falando = false;
+    }
+    atualizarBolha();
+  }
+  bolhaMic.addEventListener('click', alternarMicrofone);
+
+  // Bolinha flutuante sobre outras janelas (Document Picture-in-Picture, Chrome)
+  document.getElementById('botao-flutuar').addEventListener('click', function () {
+    if (!('documentPictureInPicture' in window)) {
+      responder('A bolinha flutuante precisa do Chrome no computador, Kaleb.');
+      return;
+    }
+    documentPictureInPicture.requestWindow({ width: 190, height: 210 }).then(function (janela) {
+      janelaFlutuante = janela;
+      janela.document.body.innerHTML =
+        '<style>body{margin:0;height:100vh;display:flex;flex-direction:column;gap:12px;' +
+        'align-items:center;justify-content:center;background:#f6f6f3;' +
+        'font-family:system-ui,sans-serif;color:#161616}' +
+        '.pip-mic{width:72px;height:72px;border-radius:50%;border:1px solid #d9d9d4;' +
+        'background:#fff;color:#161616;cursor:pointer;font-size:30px;' +
+        'box-shadow:0 12px 28px rgba(22,22,22,.18)}' +
+        '.pip-mic.on{background:#161616;color:#fff;border-color:#161616}' +
+        '#pip-status{font-size:11px;letter-spacing:.28em;text-transform:uppercase;color:#7c7c76}' +
+        '.pip-nome{font-size:13px;letter-spacing:.42em;text-indent:.42em;font-weight:600}</style>' +
+        '<div class="pip-nome">KOSA</div>' +
+        '<button class="pip-mic" id="pip-mic" title="Mutar ou desmutar">🎤</button>' +
+        '<div id="pip-status">mutado</div>';
+      janela.document.getElementById('pip-mic').addEventListener('click', alternarMicrofone);
+      janela.addEventListener('pagehide', function () { janelaFlutuante = null; });
+      atualizarBolha();
+    }).catch(function () {
+      responder('Não consegui abrir a bolinha flutuante, Kaleb.');
+    });
+  });
+
+  // Se ele já tinha ligado o microfone antes, tenta religar sozinha
+  try {
+    if (localStorage.getItem('kosa-microfone') === '1' && Reconhecimento) {
+      escutando = true;
+      atualizarBolha();
+      ligarReconhecimento();
+    }
+  } catch (e) {}
+
   document.getElementById('tres-pontos').addEventListener('click', function () {
     var aberto = document.body.classList.toggle('modo-historico');
     document.getElementById('historico').classList.toggle('aberto', aberto);
