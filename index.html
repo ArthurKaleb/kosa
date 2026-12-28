@@ -305,7 +305,7 @@
 <script>
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
-<div class="versao" id="versao">v2.4</div>
+<div class="versao" id="versao">v2.5</div>
 <button class="botao-flutuar" id="botao-flutuar" title="Bolinha flutuante sobre outras janelas">flutuar</button>
 <button class="bolha-mic mutado" id="bolha-mic" aria-label="Microfone da KOSA" title="Clique para a KOSA escutar; clique de novo para mutar">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -496,7 +496,7 @@
       janelaFlutuante.document.body.classList.toggle('ouvindo', escutando && !falando);
     }
   }
-  var vozLiberada = false;
+  var vozLiberada = modoDesktop; // desktop: app aberto por ele; papel offscreen nao recebe clique/tecla
   document.addEventListener('pointerdown', function () { vozLiberada = true; }, true);
   document.addEventListener('keydown', function () { vozLiberada = true; }, true);
   if ('speechSynthesis' in window) {
@@ -547,7 +547,7 @@
   }
   function armarWatchdog(token, texto) {
     if (watchdog) clearTimeout(watchdog);
-    var limite = Math.min(100000, 25000 + String(texto).length * 140);
+    var limite = Math.min(300000, 25000 + String(texto).length * 140);
     watchdog = setTimeout(function () {
       if (token !== falaToken) return;
       pararSons();
@@ -610,18 +610,21 @@
   var faberAudio = null;
   var faberFalhas = 0;
   var faberDesligada = false;
+  var faberPromessa = null;
   function registrarFalhaFaber() {
     faberFalhas++;
-    if (faberFalhas >= 2) {
+    if (faberFalhas >= 2 && !modoDesktop) { // desktop: nunca desliga de vez, tenta de novo
       faberDesligada = true;
       faberPronta = false;
     }
   }
   function carregarFaber() {
-    if (faberPronta || faberCarregando || faberDesligada) return;
+    if (faberPronta) return Promise.resolve(true);
+    if (faberCarregando && faberPromessa) return faberPromessa;
+    if (faberDesligada) return Promise.resolve(false);
     faberCarregando = true;
     if (!falando && !escutando) estado.textContent = 'carregando voz';
-    import('https://cdn.jsdelivr.net/npm/@mintplex-labs/piper-tts-web@1.0.5/+esm')
+    faberPromessa = import('https://cdn.jsdelivr.net/npm/@mintplex-labs/piper-tts-web@1.0.5/+esm')
       .then(function (tts) {
         faberSessao = new tts.TtsSession({
           voiceId: 'pt_BR-faber-medium',
@@ -643,16 +646,22 @@
         faberCarregando = false;
         faberFalhas = 0;
         if (!falando) estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
+        return true;
       })
-      .catch(function () {
+      .catch(function (e) {
         faberCarregando = false;
         faberPronta = false;
+        faberPromessa = null;
         registrarFalhaFaber();
-        if (!falando) estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
+        estado.textContent = 'voz Faber falhou ao carregar';
+        console.error('Faber falhou:', e);
+        return false;
       });
+    return faberPromessa;
   }
   document.addEventListener('pointerdown', function () { carregarFaber(); }, { once: true });
   document.addEventListener('keydown', function () { carregarFaber(); }, { once: true });
+  if (modoDesktop) carregarFaber(); // pre-carrega: papel offscreen nao recebe clique/tecla
 
   function falarFaber(texto, token) {
     var frases = (String(texto).match(/[^.!?…]+[.!?…]*/g) || [texto])
@@ -676,6 +685,7 @@
       // fala o que ainda não foi dito pela reserva, sem repetir o começo
       var restante = frases.slice(indice).join(' ');
       if (restante) {
+        estado.textContent = 'Faber falhou — voz reserva';
         armarWatchdog(token, restante);
         falarReserva(restante, token);
       } else {
@@ -742,8 +752,17 @@
     pararSons();
     var token = iniciarFala(texto);
     if (faberPronta && faberSessao && !faberDesligada) { falarFaber(texto, token); return; }
-    carregarFaber();
-    falarReserva(texto, token);
+    // Espera a Faber (nada de cair pra voz do Google em silencio).
+    estado.textContent = 'carregando voz Faber…';
+    armarWatchdog(token, texto + ' ' + texto); // folga pro download/geracao
+    carregarFaber().then(function (ok) {
+      if (token !== falaToken) return;
+      if (ok && faberSessao) { estado.textContent = 'falando'; falarFaber(texto, token); }
+      else {
+        estado.textContent = 'Faber indisponível — voz reserva';
+        falarReserva(texto, token);
+      }
+    });
   }
   function ligarReconhecimento() {
     if (!escutando || falando || erroVozFatal) return;
