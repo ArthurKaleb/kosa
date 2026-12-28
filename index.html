@@ -6,7 +6,7 @@
 <title>KOSA — IA própria do Arthur</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Michroma&display=swap" rel="stylesheet">
 <style>
   * { box-sizing: border-box; }
   :root { --tinta: #161616; --suave: #7c7c76; --linha: #e6e6e1; }
@@ -50,8 +50,8 @@
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     will-change: opacity, transform, filter;
   }
-  .nome { font-size: clamp(52px, 9vw, 92px); font-weight: 800; letter-spacing: .34em;
-    text-indent: .34em; line-height: 1; opacity: 0; }
+  .nome { font-family: "Michroma", "Manrope", sans-serif; font-size: clamp(40px, 7vw, 72px); font-weight: 400; letter-spacing: .3em;
+    text-indent: .3em; line-height: 1; opacity: 0; }
   .saudacao { font-size: clamp(30px, 5vw, 46px); font-weight: 700; letter-spacing: -.01em;
     animation: saudacao-entra 1.1s cubic-bezier(.22,.8,.3,1) both; }
   .troca .saudacao { animation: saudacao-sai 1s cubic-bezier(.5,0,.2,1) both; }
