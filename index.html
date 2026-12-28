@@ -6,56 +6,217 @@
 <title>KOSA — IA própria do Arthur</title>
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, sans-serif; background: #06121f; color: #e6f2fb;
-         display: flex; justify-content: center; padding: 24px 14px; }
-  main { width: 100%; max-width: 640px; }
-  h1 { letter-spacing: .14em; color: #38bdf8; margin: 0 0 4px; font-size: 26px; }
-  p.sub { color: #9db8cc; margin: 0 0 18px; }
-  #log { display: flex; flex-direction: column; gap: 8px; min-height: 220px;
-         background: #0a1c2e; border: 1px solid #16405f; border-radius: 16px; padding: 14px; }
-  .msg { max-width: 88%; padding: 9px 12px; border-radius: 14px; line-height: 1.4; white-space: pre-wrap; }
-  .bot { align-self: flex-start; background: rgba(56,189,248,.14); border: 1px solid #38bdf8; }
-  .user { align-self: flex-end; background: #0284c7; }
-  .meta { font-size: 12px; color: #9db8cc; margin-top: 4px; }
-  form { display: flex; gap: 8px; margin-top: 12px; }
-  input { flex: 1; min-width: 0; padding: 12px; border-radius: 12px; border: 1px solid #16405f;
-          background: #0a1c2e; color: #e6f2fb; font: inherit; }
-  button { padding: 12px 18px; border-radius: 12px; border: 0; background: #0284c7;
-           color: white; font: inherit; font-weight: 700; cursor: pointer; }
-  code { background: #0a1c2e; border: 1px solid #16405f; border-radius: 8px; padding: 2px 6px; }
-  section { margin-top: 22px; color: #c7dcee; line-height: 1.55; }
+  :root {
+    --fundo: #f7f7f5; --painel: #ffffff; --tinta: #141414;
+    --suave: #6f6f6f; --linha: #e3e3e0; --linha-forte: #c9c9c5;
+  }
+  body {
+    margin: 0; min-height: 100vh; color: var(--tinta);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background:
+      radial-gradient(900px 500px at 50% -10%, #ffffff 0%, transparent 60%),
+      linear-gradient(rgba(20,20,20,.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(20,20,20,.035) 1px, transparent 1px),
+      var(--fundo);
+    background-size: auto, 44px 44px, 44px 44px, auto;
+  }
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 18px 28px; border-bottom: 1px solid var(--linha);
+    letter-spacing: .22em; font-size: 12px; color: var(--suave);
+    text-transform: uppercase;
+  }
+  header .marca { color: var(--tinta); font-weight: 700; letter-spacing: .34em; }
+  header .ponto { display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--tinta); margin-right: 8px; animation: pulsa 2.4s infinite; }
+  @keyframes pulsa { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+
+  .grade {
+    display: grid; gap: 20px; padding: 24px 28px 32px;
+    grid-template-columns: 270px 1fr 380px;
+    max-width: 1440px; margin: 0 auto; align-items: start;
+  }
+  .painel {
+    background: var(--painel); border: 1px solid var(--linha);
+    border-radius: 18px; padding: 18px;
+    box-shadow: 0 12px 32px rgba(20,20,20,.05);
+  }
+  .painel h2 {
+    margin: 0 0 14px; font-size: 11px; letter-spacing: .26em;
+    text-transform: uppercase; color: var(--suave); font-weight: 600;
+  }
+  .linha-dado {
+    display: flex; justify-content: space-between; gap: 12px;
+    padding: 8px 0; border-bottom: 1px dashed var(--linha); font-size: 14px;
+  }
+  .linha-dado:last-child { border-bottom: 0; }
+  .linha-dado span { color: var(--suave); }
+  .linha-dado strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .barra { height: 4px; border-radius: 99px; background: var(--linha); margin: 6px 0 12px; overflow: hidden; }
+  .barra i { display: block; height: 100%; background: var(--tinta); border-radius: 99px; }
+  .atalhos { display: flex; flex-wrap: wrap; gap: 8px; }
+  .atalhos button {
+    font: inherit; font-size: 13px; padding: 8px 12px; cursor: pointer;
+    background: var(--fundo); color: var(--tinta);
+    border: 1px solid var(--linha-forte); border-radius: 99px;
+    transition: background .2s, color .2s;
+  }
+  .atalhos button:hover { background: var(--tinta); color: #fff; }
+
+  .centro { text-align: center; padding-top: 8px; }
+  .reator { width: min(340px, 72vw); height: auto; margin: 0 auto; display: block; }
+  .reator .gira-lento { transform-origin: 200px 200px; animation: gira 46s linear infinite; }
+  .reator .gira-reverso { transform-origin: 200px 200px; animation: gira-r 30s linear infinite; }
+  .reator .gira-rapido { transform-origin: 200px 200px; animation: gira 14s linear infinite; }
+  .pensando .reator .gira-rapido { animation-duration: 1.6s; }
+  .pensando .reator .gira-reverso { animation-duration: 3.2s; }
+  @keyframes gira { to { transform: rotate(360deg); } }
+  @keyframes gira-r { to { transform: rotate(-360deg); } }
+  .saudacao { font-size: clamp(30px, 4.6vw, 46px); font-weight: 650; margin: 18px 0 4px; letter-spacing: -.01em; }
+  .relogio { font-size: 20px; color: var(--suave); font-variant-numeric: tabular-nums; letter-spacing: .18em; }
+  .data { color: var(--suave); margin-top: 4px; font-size: 14px; text-transform: capitalize; }
+  .estado {
+    display: inline-block; margin-top: 16px; padding: 7px 16px; font-size: 12px;
+    letter-spacing: .24em; text-transform: uppercase; color: var(--suave);
+    border: 1px solid var(--linha-forte); border-radius: 99px; background: var(--painel);
+  }
+
+  .conversa { display: flex; flex-direction: column; height: min(72vh, 720px); }
+  #log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+  .msg { max-width: 90%; padding: 10px 14px; border-radius: 16px; line-height: 1.45; white-space: pre-wrap; font-size: 15px; }
+  .bot { align-self: flex-start; background: var(--fundo); border: 1px solid var(--linha); border-bottom-left-radius: 6px; }
+  .user { align-self: flex-end; background: var(--tinta); color: #fff; border-bottom-right-radius: 6px; }
+  .meta { font-size: 11px; color: var(--suave); margin-top: 5px; letter-spacing: .04em; }
+  form { display: flex; gap: 8px; margin-top: 14px; }
+  input {
+    flex: 1; min-width: 0; padding: 13px 16px; font: inherit; color: var(--tinta);
+    background: var(--fundo); border: 1px solid var(--linha-forte); border-radius: 99px; outline: none;
+  }
+  input:focus { border-color: var(--tinta); background: #fff; }
+  form button {
+    padding: 13px 22px; font: inherit; font-weight: 650; cursor: pointer;
+    background: var(--tinta); color: #fff; border: 0; border-radius: 99px;
+  }
+  form button:hover { background: #333; }
+  footer {
+    max-width: 1440px; margin: 0 auto; padding: 0 28px 28px;
+    color: var(--suave); font-size: 13px; line-height: 1.6;
+  }
+  footer code { background: #fff; border: 1px solid var(--linha); border-radius: 6px; padding: 1px 6px; }
+
+  @media (max-width: 1020px) {
+    .grade { grid-template-columns: 1fr 1fr; }
+    .centro { grid-column: 1 / -1; order: -1; }
+    .conversa { grid-column: 1 / -1; height: 62vh; }
+  }
+  @media (max-width: 640px) {
+    .grade { grid-template-columns: 1fr; padding: 18px 14px 24px; }
+    header, footer { padding-left: 16px; padding-right: 16px; }
+    header .dir { display: none; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <h1>J.A.R.V.I.S. SISTEMA</h1>
-  <p class="sub">Versão avançada: rede neural própria + memória, raciocínio em etapas, conhecimento pesquisável e roteador ensemble. Rodando 100% no seu navegador.</p>
-  <div id="log"></div>
-  <form id="form">
-    <input id="inp" placeholder="Dá uma ordem..." autocomplete="off">
-    <button type="submit">Enviar</button>
-  </form>
-  <section>
-    <p><strong>API no navegador:</strong> esta página expõe
-    <code>KosaAPI.chat("que horas são?")</code>, que devolve
-    <code>{ response, intent, confidence, scores }</code>.</p>
-    <p>Ele guarda fatos que você conta (no seu navegador), faz contas e
-    lógica em etapas, lembra do contexto da conversa e consulta a base
-    de conhecimento em <code>evolucao/conhecimento/</code>. Testa:
-    “quanto é 1457 dividido por 432?”, “meu jogo favorito é o Party Club”,
-    depois “qual é o meu jogo favorito?”, “o que é fotossíntese?”.</p>
-    <p>O cérebro pré-treinado grande (SmolLM3, 1,9 GB) não roda aqui:
-    ele só existe na versão com servidor (<code>api.py</code> + llama.cpp).
-    Para API HTTP com porta aberta, rode <code>api.py</code> num servidor
-    (Render, Railway, Fly.io ou VPS) — o GitHub Pages só serve arquivos,
-    ele não executa servidor.</p>
+<header>
+  <div class="marca">K O S A</div>
+  <div><span class="ponto"></span><span id="status-topo">inicializando</span></div>
+  <div class="dir">IA própria do Arthur</div>
+</header>
+
+<div class="grade" id="grade">
+  <div>
+    <section class="painel">
+      <h2>Sistema</h2>
+      <div class="linha-dado"><span>Rede neural</span><strong>316.568 pesos</strong></div>
+      <div class="linha-dado"><span>Intenções</span><strong>24</strong></div>
+      <div class="linha-dado"><span>Frases de treino</span><strong>12.768</strong></div>
+      <div class="linha-dado"><span>Roteador</span><strong>ensemble</strong></div>
+      <div class="linha-dado"><span>Benchmark</span><strong>54/54 · 24/24</strong></div>
+      <div style="margin-top:12px">
+        <div class="linha-dado" style="border:0;padding-bottom:0"><span>Memória</span><strong id="qtd-fatos">—</strong></div>
+        <div class="barra"><i id="barra-memoria" style="width:6%"></i></div>
+        <div class="linha-dado" style="border:0;padding-bottom:0"><span>Conhecimento</span><strong>15 trechos</strong></div>
+        <div class="barra"><i style="width:72%"></i></div>
+      </div>
+    </section>
+    <section class="painel" style="margin-top:20px">
+      <h2>Ordens rápidas</h2>
+      <div class="atalhos">
+        <button data-frase="quem é você?">Quem é você?</button>
+        <button data-frase="status">Status</button>
+        <button data-frase="que horas são?">Que horas são?</button>
+        <button data-frase="quanto é 1457 dividido por 432?">1457 ÷ 432</button>
+        <button data-frase="conta uma piada">Piada</button>
+        <button data-frase="me motiva aí">Motivação</button>
+      </div>
+    </section>
+  </div>
+
+  <section class="centro">
+    <svg class="reator" viewBox="0 0 400 400" role="img" aria-label="Núcleo da KOSA">
+      <g fill="none" stroke="#141414">
+        <circle cx="200" cy="200" r="188" stroke-width="1" opacity=".18"/>
+        <g class="gira-lento">
+          <circle cx="200" cy="200" r="172" stroke-width="10" opacity=".08"
+                  stroke-dasharray="2 14"/>
+          <circle cx="200" cy="200" r="158" stroke-width="1.4" opacity=".55"
+                  stroke-dasharray="90 26 14 26"/>
+        </g>
+        <g class="gira-reverso">
+          <circle cx="200" cy="200" r="136" stroke-width="22" opacity=".07"
+                  stroke-dasharray="150 60 40 60"/>
+          <circle cx="200" cy="200" r="118" stroke-width="1.2" opacity=".5"
+                  stroke-dasharray="4 9"/>
+          <path d="M200 64 L200 82 M200 318 L200 336 M64 200 L82 200 M318 200 L336 200"
+                stroke-width="2" opacity=".7"/>
+        </g>
+        <g class="gira-rapido">
+          <circle cx="200" cy="200" r="96" stroke-width="5" opacity=".85"
+                  stroke-dasharray="70 533" stroke-linecap="round"/>
+          <circle cx="200" cy="200" r="96" stroke-width="5" opacity=".28"
+                  stroke-dasharray="70 533" stroke-dashoffset="-301" stroke-linecap="round"/>
+        </g>
+        <circle cx="200" cy="200" r="78" stroke-width="1" opacity=".35"/>
+        <circle cx="200" cy="200" r="62" stroke-width="1.4" opacity=".6"
+                stroke-dasharray="3 7"/>
+      </g>
+      <text x="200" y="196" text-anchor="middle" font-size="30" font-weight="700"
+            letter-spacing="8" fill="#141414">KOSA</text>
+      <text x="200" y="222" text-anchor="middle" font-size="10.5"
+            letter-spacing="3.5" fill="#6f6f6f">ONLINE</text>
+    </svg>
+    <div class="saudacao" id="saudacao">Olá, Arthur</div>
+    <div class="relogio" id="relogio">--:--:--</div>
+    <div class="data" id="data"></div>
+    <div class="estado" id="estado">carregando sistemas</div>
   </section>
-</main>
+
+  <section class="painel conversa">
+    <h2>Conversa</h2>
+    <div id="log"></div>
+    <form id="form">
+      <input id="inp" placeholder="Dá uma ordem, Arthur..." autocomplete="off">
+      <button type="submit">Enviar</button>
+    </form>
+  </section>
+</div>
+
+<footer>
+  A KOSA roda 100% no seu navegador: memória, raciocínio em etapas e
+  conhecimento pesquisável. API no navegador:
+  <code>KosaAPI.chat("que horas são?")</code>.
+  O cérebro pré-treinado grande (1,9 GB) só existe na versão com servidor —
+  o GitHub Pages serve arquivos, não executa servidor.
+</footer>
+
 <script src="jarvis.js"></script>
 <script src="sistema.js"></script>
 <script>
   var log = document.getElementById('log');
   var inp = document.getElementById('inp');
+  var grade = document.getElementById('grade');
+  var estado = document.getElementById('estado');
+
   function add(text, cls, meta) {
     var d = document.createElement('div');
     d.className = 'msg ' + cls;
@@ -67,11 +228,57 @@
       d.appendChild(m);
     }
     log.appendChild(d);
-    d.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    log.scrollTop = log.scrollHeight;
   }
+  function atualizarMemoria() {
+    var qtd = 0;
+    try {
+      var fatos = JSON.parse(localStorage.getItem('jarvis-sistema-fatos') || '{}');
+      qtd = Object.keys(fatos).length;
+    } catch (e) {}
+    document.getElementById('qtd-fatos').textContent =
+      qtd === 1 ? '1 fato guardado' : qtd + ' fatos guardados';
+    document.getElementById('barra-memoria').style.width =
+      Math.min(100, 6 + qtd * 12) + '%';
+  }
+  function relogio() {
+    var agora = new Date();
+    var h = agora.getHours();
+    document.getElementById('saudacao').textContent =
+      (h < 6 ? 'Boa madrugada' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite') + ', Arthur';
+    document.getElementById('relogio').textContent =
+      agora.toLocaleTimeString('pt-BR');
+    document.getElementById('data').textContent =
+      agora.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  }
+  relogio();
+  setInterval(relogio, 1000);
+  atualizarMemoria();
+
+  function perguntar(text) {
+    add(text, 'user');
+    grade.classList.add('pensando');
+    estado.textContent = 'processando';
+    KosaAPI.ready.then(function () {
+      var r = KosaAPI.chat(text);
+      add(r.response, 'bot',
+        'intenção: ' + r.intent + ' · ' + Math.round(r.confidence * 100) + '% de confiança');
+      atualizarMemoria();
+    }).catch(function () {
+      add('Não consegui carregar os modelos. Eles precisam estar na mesma pasta desta página.', 'bot');
+    }).then(function () {
+      grade.classList.remove('pensando');
+      estado.textContent = 'aguardando ordens';
+    });
+  }
+
   KosaAPI.ready.then(function () {
-    add('KOSA online. Versão avançada carregada no navegador: memória, ferramentas e conhecimento. Dá uma ordem, Arthur.', 'bot');
+    document.getElementById('status-topo').textContent = 'sistemas online';
+    estado.textContent = 'aguardando ordens';
+    add('KOSA online, Arthur. Memória, ferramentas e conhecimento carregados. Dá uma ordem.', 'bot');
   }).catch(function () {
+    document.getElementById('status-topo').textContent = 'falha ao carregar';
+    estado.textContent = 'offline';
     add('Não consegui carregar os modelos. Eles precisam estar na mesma pasta desta página (modelo-grande.json e evolucao/).', 'bot');
   });
   document.addEventListener('jarvis-lembrete', function () {
@@ -81,12 +288,11 @@
     e.preventDefault();
     var text = inp.value.trim();
     if (!text) return;
-    add(text, 'user');
     inp.value = '';
-    KosaAPI.ready.then(function () {
-      var r = KosaAPI.chat(text);
-      add(r.response, 'bot', 'intenção: ' + r.intent + ' · ' + Math.round(r.confidence * 100) + '% de confiança');
-    });
+    perguntar(text);
+  });
+  document.querySelectorAll('.atalhos button').forEach(function (b) {
+    b.addEventListener('click', function () { perguntar(b.dataset.frase); });
   });
 </script>
 </body>
