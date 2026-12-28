@@ -12,7 +12,7 @@
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     background: radial-gradient(820px 480px at 50% 0%, #ffffff 0%, #f6f6f3 72%);
   }
-  .palco { position: relative; max-width: 1320px; margin: 0 auto; padding: 30px 36px 44px; }
+  .palco { position: relative; max-width: 1320px; margin: 0 auto; padding: 30px 36px 44px; min-height: 100vh; display: flex; flex-direction: column; justify-content: center; }
 
   .canto-hora { position: absolute; top: 30px; right: 36px; text-align: right; }
   .canto-hora .hora { font-size: 26px; font-weight: 600; letter-spacing: .12em;
@@ -27,9 +27,9 @@
 
   .grade {
     display: grid; grid-template-columns: 210px 1fr 210px; gap: 36px;
-    align-items: start; margin-top: 92px;
+    align-items: center; width: 100%;
   }
-  .lado { font-size: 14px; }
+  .lado { font-size: 14px; align-self: center; }
   .lado h2 { margin: 0 0 16px; font-size: 11px; letter-spacing: .3em;
     text-transform: uppercase; color: var(--suave); font-weight: 600; }
   .lado .item { padding: 9px 0; border-bottom: 1px solid var(--linha); }
@@ -41,51 +41,73 @@
   .barra i { display: block; height: 100%; background: var(--tinta); border-radius: 99px; }
   .lado.dir .barra i { margin-left: auto; }
 
-  .centro { text-align: center; }
+  .centro { text-align: center; align-self: center; width: 100%; }
+  .palco-nome { position: relative; height: clamp(84px, 13vw, 128px); }
+  .nome, .saudacao {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    will-change: opacity, transform, filter;
+  }
   .nome { font-size: clamp(52px, 9vw, 92px); font-weight: 700; letter-spacing: .32em;
-    text-indent: .32em; line-height: 1; margin: 26px 0 14px; }
-  .saudacao { font-size: clamp(24px, 4vw, 36px); font-weight: 600; letter-spacing: -.01em; }
+    text-indent: .32em; line-height: 1; opacity: 0; }
+  .saudacao { font-size: clamp(30px, 5vw, 46px); font-weight: 600; letter-spacing: -.01em;
+    animation: saudacao-entra 1.1s cubic-bezier(.22,.8,.3,1) both; }
+  .troca .saudacao { animation: saudacao-sai 1s cubic-bezier(.5,0,.2,1) both; }
+  .troca .nome { animation: nome-entra 1.2s cubic-bezier(.22,.8,.3,1) .25s both; }
+  @keyframes saudacao-entra {
+    from { opacity: 0; transform: translateY(16px); filter: blur(8px); }
+    to { opacity: 1; transform: none; filter: none; } }
+  @keyframes saudacao-sai {
+    from { opacity: 1; transform: none; filter: none; }
+    to { opacity: 0; transform: translateY(-14px) scale(.97); filter: blur(10px); } }
+  @keyframes nome-entra {
+    from { opacity: 0; transform: translateY(18px) scale(.98); filter: blur(10px); }
+    to { opacity: 1; transform: none; filter: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .saudacao, .troca .saudacao, .troca .nome { animation: none; }
+    .nome { opacity: 1; } .saudacao { display: none; } }
   .estado { margin-top: 16px; font-size: 11px; letter-spacing: .3em;
     text-transform: uppercase; color: var(--suave); }
 
-  .atalhos { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 34px 0 4px; }
+  .atalhos { display: flex; flex-wrap: wrap; gap: 22px; justify-content: center; margin: 34px 0 4px; }
   .atalhos button {
     font: inherit; font-size: 13px; padding: 8px 15px; cursor: pointer;
-    background: transparent; color: #444; border: 1px solid #d9d9d4; border-radius: 99px;
-    transition: all .2s;
+    background: transparent; color: var(--suave); border: 0; border-bottom: 1px solid transparent;
+    border-radius: 0; padding: 4px 2px; transition: all .2s;
   }
-  .atalhos button:hover { background: var(--tinta); border-color: var(--tinta); color: #fff; }
+  .atalhos button:hover { color: var(--tinta); border-bottom-color: var(--tinta); }
 
   #log {
     margin: 26px auto 0; max-width: 620px; text-align: left;
     display: flex; flex-direction: column; gap: 8px;
     max-height: 42vh; overflow-y: auto; padding: 2px;
   }
-  .msg { max-width: 88%; padding: 11px 16px; border-radius: 20px; line-height: 1.5;
+  .msg { max-width: 88%; padding: 4px 0; line-height: 1.55;
     white-space: pre-wrap; font-size: 15px; }
-  .bot { align-self: flex-start; background: #fff; border: 1px solid var(--linha);
-    border-bottom-left-radius: 7px; box-shadow: 0 4px 14px rgba(22,22,22,.04); }
-  .user { align-self: flex-end; background: var(--tinta); color: #fff; border-bottom-right-radius: 7px; }
+  .bot { align-self: flex-start; text-align: left; }
+  .user { align-self: flex-end; text-align: right; font-weight: 600; }
   .meta { font-size: 11px; color: var(--suave); margin-top: 5px; }
 
-  form { display: flex; gap: 8px; margin: 16px auto 0; max-width: 620px; }
+  form { display: flex; gap: 18px; align-items: baseline; margin: 22px auto 0; max-width: 620px; }
   input {
-    flex: 1; min-width: 0; padding: 15px 20px; font: inherit; color: var(--tinta);
-    background: #fff; border: 1px solid #d9d9d4; border-radius: 99px; outline: none;
-    box-shadow: 0 6px 18px rgba(22,22,22,.05);
+    flex: 1; min-width: 0; padding: 10px 2px; font: inherit; font-size: 16px; color: var(--tinta);
+    background: transparent; border: 0; border-bottom: 1px solid #cfcfc8; border-radius: 0;
+    outline: none; text-align: center; transition: border-color .25s;
   }
-  input:focus { border-color: var(--tinta); }
+  input::placeholder { color: #a9a9a2; }
+  input:focus { border-bottom-color: var(--tinta); }
   form button {
-    padding: 15px 26px; font: inherit; font-weight: 650; cursor: pointer;
-    background: var(--tinta); color: #fff; border: 0; border-radius: 99px;
+    padding: 10px 2px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+    letter-spacing: .26em; text-transform: uppercase;
+    background: transparent; color: var(--tinta); border: 0;
+    border-bottom: 1px solid transparent; transition: border-color .2s;
   }
-  form button:hover { background: #333; }
+  form button:hover { border-bottom-color: var(--tinta); }
 
   @media (max-width: 900px) {
     .palco { padding: 24px 20px 36px; }
     .canto-hora { right: 20px; top: 24px; }
     .canto-status { left: 20px; top: 28px; }
-    .grade { grid-template-columns: 1fr 1fr; margin-top: 84px; }
+    .grade { grid-template-columns: 1fr 1fr; margin-top: 84px; align-items: start; }
     .centro { grid-column: 1 / -1; order: -1; }
   }
 </style>
@@ -109,8 +131,10 @@
     </aside>
 
     <section class="centro">
-      <div class="nome">KOSA</div>
-      <div class="saudacao" id="saudacao">Bom dia, Kaleb</div>
+      <div class="palco-nome" id="palco-nome">
+        <div class="saudacao" id="saudacao">Bom dia, Kaleb</div>
+        <div class="nome">KOSA</div>
+      </div>
       <div class="estado" id="estado">carregando sistemas</div>
 
       <div class="atalhos">
@@ -185,6 +209,9 @@
   }
   relogio();
   setInterval(relogio, 1000);
+  setTimeout(function () {
+    document.getElementById('palco-nome').classList.add('troca');
+  }, 2100);
   atualizarMemoria();
 
   function perguntar(text) {
