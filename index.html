@@ -385,14 +385,16 @@
     speechSynthesis.onvoiceschanged = function () { speechSynthesis.getVoices(); };
   }
   function falar(texto) {
-    if (!('speechSynthesis' in window) || !vozLiberada) return;
-    speechSynthesis.cancel();
-    speechSynthesis.resume();
+    if (!('speechSynthesis' in window)) { estado.textContent = 'sem voz neste navegador'; return; }
+    if (!vozLiberada) return;
+    if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
     // frases curtas: o Chrome trava em falas longas de uma vez
     var frases = String(texto).match(/[^.!?…]+[.!?…]*/g) || [texto];
-    var vozes = speechSynthesis.getVoices().filter(function (v) {
+    var todasVozes = speechSynthesis.getVoices();
+    var vozes = todasVozes.filter(function (v) {
       return v.lang && v.lang.toLowerCase().indexOf('pt') === 0;
     });
+    if (!vozes.length) vozes = todasVozes;
     falando = true;
     estado.textContent = 'falando';
     if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
@@ -404,7 +406,18 @@
       fala.rate = 1.02;
       fala.volume = 1;
       if (vozes.length) fala.voice = vozes[0];
-      fala.onend = fala.onerror = function () {
+      fala.onerror = function (evento) {
+        if (evento.error && evento.error !== 'interrupted' && evento.error !== 'canceled') {
+          estado.textContent = 'erro de voz: ' + evento.error;
+        }
+        restantes--;
+        if (restantes <= 0) {
+          falando = false;
+          atualizarBolha();
+          ligarReconhecimento();
+        }
+      };
+      fala.onend = function () {
         restantes--;
         if (restantes <= 0) {
           falando = false;
@@ -413,7 +426,7 @@
           ligarReconhecimento();
         }
       };
-      speechSynthesis.speak(fala);
+      setTimeout(function () { speechSynthesis.speak(fala); }, 60);
     });
   }
   function ligarReconhecimento() {
@@ -459,8 +472,10 @@
     escutando = !escutando;
     try { localStorage.setItem('kosa-microfone', escutando ? '1' : '0'); } catch (e) {}
     if (escutando) {
+      vozLiberada = true;
       estado.textContent = 'escutando';
       ligarReconhecimento();
+      falar('KOSA escutando, Kaleb.');
     } else {
       estado.textContent = 'microfone mutado';
       if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
