@@ -405,7 +405,7 @@
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v3.8</span>
+  <span class="versao" id="versao">v3.9</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -1157,25 +1157,57 @@
     try { reconhecimento.start(); } catch (e) {}
   }
 
-  // ---- Whisper local pt-BR (desktop/exe, v3.8) ----
-  // O Vosk pequeno (31 MB, WER alto em pt-BR) ouvia "nada a ver". O
-  // Whisper-base quantizado (~80 MB, baixa 1x e fica em cache) roda local
-  // no WebView2 via transformers.js/WASM, sem chave nem API. Vosk vira
-  // reserva se o Whisper falhar. Windows Speech (SAPI) foi descartado:
-  // depende de pacote pt-BR instalado e a qualidade é inferior.
+  // ---- Ouvido do desktop/exe (v3.9): Google (Gemini) primeiro ----
+  // Arthur pediu o reconhecimento do Google no exe, sem mudar a web
+  // (no navegador segue o Web Speech do Chrome, intacto). No WebView2 o
+  // Web Speech falha, então aqui o áudio da frase é gravado localmente
+  // (VAD próprio) e transcrito pela API Gemini com a MESMA chave do
+  // botão "api" — consome 1 pedido da cota por frase falada (no modo
+  // api, +1 pra resposta). Sem chave ou se o Gemini falhar: aviso na
+  // tela e reserva Whisper-base local (~80 MB, baixa 1x); Vosk é a
+  // última reserva se o Whisper falhar.
   var whisper = { worker: null, pronto: false, carregando: false, falhou: false,
     ctx: null, stream: null, no: null, fila: [], transcrevendo: false,
-    gravando: false, trechos: [], pre: [], silencio: 0, ruido: 0.004, inicio: 0 };
+    gravando: false, trechos: [], pre: [], silencio: 0, ruido: 0.004, inicio: 0,
+    geminiFalhou: false };
+  function rotuloOuvido() {
+    return (chaveApi() && !whisper.geminiFalhou)
+      ? 'escutando (Google/Gemini)'
+      : 'escutando (Whisper local — reserva)';
+  }
   function ligarWhisper() {
     if (whisper.falhou) { ligarVosk(); return; }
     if (whisper.ctx) {
       if (whisper.ctx.state === 'suspended') whisper.ctx.resume().catch(function () {});
-      estado.textContent = whisper.pronto ? 'escutando (Whisper local)' : 'carregando ouvido Whisper…';
+      estado.textContent = (chaveApi() && !whisper.geminiFalhou)
+        ? 'escutando (Google/Gemini)'
+        : whisper.pronto ? 'escutando (Whisper local — reserva)' : 'carregando ouvido reserva…';
       return;
     }
     if (whisper.carregando) return;
     whisper.carregando = true;
-    estado.textContent = 'carregando ouvido Whisper (1ª vez baixa ~80 MB)…';
+    estado.textContent = chaveApi()
+      ? 'escutando (Google/Gemini)'
+      : 'sem chave Gemini — ouvido reserva Whisper local (1ª vez baixa ~80 MB)…';
+    if (!chaveApi()) carregarWorkerWhisper();
+    navigator.mediaDevices.getUserMedia({ audio: {
+      echoCancellation: true, noiseSuppression: false,
+      autoGainControl: true, channelCount: 1 } })
+    .then(function (stream) {
+      whisper.stream = stream;
+      whisper.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      whisper.no = whisper.ctx.createScriptProcessor(4096, 1, 1);
+      whisper.no.onaudioprocess = function (ev) { ouvirWhisper(ev.inputBuffer.getChannelData(0)); };
+      whisper.ctx.createMediaStreamSource(stream).connect(whisper.no);
+      whisper.no.connect(whisper.ctx.destination);
+      whisper.carregando = false;
+      estado.textContent = rotuloOuvido();
+      processarFilaWhisper();
+    })
+    .catch(function (e) { whisper.carregando = false; whisperFalhou(e); });
+  }
+  function carregarWorkerWhisper() {
+    if (whisper.worker || whisper.pronto || whisper.falhou) return;
     try {
       var codigo = "import { pipeline } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5/+esm';" +
         "let tr=null;" +
@@ -1192,7 +1224,7 @@
       var d = e.data || {};
       if (d.tipo === 'pronto') {
         whisper.pronto = true; clearTimeout(tempoLimite);
-        estado.textContent = escutando ? 'escutando (Whisper local)' : 'aguardando ordens';
+        estado.textContent = escutando ? rotuloOuvido() : 'aguardando ordens';
         processarFilaWhisper();
       } else if (d.tipo === 'texto') {
         whisper.transcrevendo = false;
@@ -1200,29 +1232,16 @@
           .replace(/^(cosa|coza|cossa)\b/i, 'Kosa');
         bolhaMic.classList.remove('ouvindo-fala');
         if (dito && escutando && !falando && !ehEco(dito)) perguntar(dito);
-        else if (escutando && !falando) estado.textContent = 'escutando (Whisper local)';
+        else if (escutando && !falando) estado.textContent = rotuloOuvido();
         processarFilaWhisper();
       } else if (d.tipo === 'erro') {
         whisper.transcrevendo = false;
         if (!whisper.pronto) whisperFalhou(new Error(d.mensagem));
-        else { estado.textContent = 'escutando (Whisper local)'; processarFilaWhisper(); }
+        else { estado.textContent = rotuloOuvido(); processarFilaWhisper(); }
       }
     };
     whisper.worker.onerror = function (e) { if (!whisper.pronto) whisperFalhou(e); };
     whisper.worker.postMessage({ tipo: 'carregar' });
-    navigator.mediaDevices.getUserMedia({ audio: {
-      echoCancellation: true, noiseSuppression: false,
-      autoGainControl: true, channelCount: 1 } })
-    .then(function (stream) {
-      whisper.stream = stream;
-      whisper.ctx = new (window.AudioContext || window.webkitAudioContext)();
-      whisper.no = whisper.ctx.createScriptProcessor(4096, 1, 1);
-      whisper.no.onaudioprocess = function (ev) { ouvirWhisper(ev.inputBuffer.getChannelData(0)); };
-      whisper.ctx.createMediaStreamSource(stream).connect(whisper.no);
-      whisper.no.connect(whisper.ctx.destination);
-      whisper.carregando = false;
-    })
-    .catch(function (e) { whisper.carregando = false; whisperFalhou(e); });
   }
   function whisperFalhou(e) {
     if (whisper.falhou) return;
@@ -1281,8 +1300,81 @@
     }
     return saida;
   }
+  function audioParaWavBase64(audio) { // Float32 16 kHz -> WAV PCM16 mono
+    var n = audio.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    function txt(o, t) { for (var i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); }
+    txt(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); txt(8, 'WAVEfmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 16000, true); v.setUint32(28, 32000, true);
+    v.setUint16(32, 2, true); v.setUint16(34, 16, true); txt(36, 'data');
+    v.setUint32(40, n * 2, true);
+    for (var i = 0; i < n; i++) {
+      var x = Math.max(-1, Math.min(1, audio[i]));
+      v.setInt16(44 + i * 2, x < 0 ? x * 32768 : x * 32767, true);
+    }
+    var bytes = new Uint8Array(buf), bin = '';
+    for (var j = 0; j < bytes.length; j += 32768)
+      bin += String.fromCharCode.apply(null, bytes.subarray(j, j + 32768));
+    return btoa(bin);
+  }
+  function transcreverGemini(audio) {
+    var modelos = ['gemini-2.5-flash', 'gemini-flash-latest'];
+    function tentar(i) {
+      return fetch('https://generativelanguage.googleapis.com/v1beta/models/' + modelos[i] + ':generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chaveApi() },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [
+            { text: 'Transcreva o áudio em português do Brasil, exatamente o que foi falado. ' +
+              'Responda só com a transcrição, sem aspas nem comentários. ' +
+              'Se for só silêncio ou ruído, responda exatamente: NADA' },
+            { inline_data: { mime_type: 'audio/wav', data: audioParaWavBase64(audio) } }
+          ] }],
+          generationConfig: { temperature: 0, maxOutputTokens: 200 }
+        })
+      }).then(function (r) {
+        if (!r.ok) {
+          if (r.status === 404 && i + 1 < modelos.length) return tentar(i + 1);
+          throw new Error('Gemini ' + r.status);
+        }
+        return r.json();
+      }).then(function (j) {
+        var t = j && j.candidates && j.candidates[0] && j.candidates[0].content &&
+          j.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('').trim();
+        return t || '';
+      });
+    }
+    return tentar(0);
+  }
+  function entregarTranscricao(dito) {
+    dito = (dito || '').replace(/^["“”']+|["“”']+$/g, '').trim()
+      .replace(/^(cosa|coza|cossa)\b/i, 'Kosa');
+    bolhaMic.classList.remove('ouvindo-fala');
+    if (/^nada[.!]?$/i.test(dito)) dito = '';
+    if (dito && escutando && !falando && !ehEco(dito)) perguntar(dito);
+    else if (escutando && !falando) estado.textContent = rotuloOuvido();
+  }
   function processarFilaWhisper() {
-    if (!whisper.pronto || whisper.transcrevendo || !whisper.fila.length) return;
+    if (whisper.transcrevendo || !whisper.fila.length) return;
+    if (chaveApi() && !whisper.geminiFalhou) {
+      whisper.transcrevendo = true;
+      var audioG = whisper.fila.shift();
+      estado.textContent = 'entendendo (Google/Gemini)…';
+      transcreverGemini(audioG).then(function (t) {
+        whisper.transcrevendo = false;
+        entregarTranscricao(t);
+        processarFilaWhisper();
+      }).catch(function (e) {
+        whisper.transcrevendo = false;
+        whisper.geminiFalhou = true;
+        estado.textContent = 'Gemini falhou (' + e.message + ') — ouvido reserva Whisper local';
+        whisper.fila.unshift(audioG); // mesma frase vai pra reserva
+        carregarWorkerWhisper();
+        processarFilaWhisper();
+      });
+      return;
+    }
+    if (!whisper.pronto) { carregarWorkerWhisper(); return; }
     whisper.transcrevendo = true;
     var audio = whisper.fila.shift();
     whisper.worker.postMessage({ tipo: 'transcrever', audio: audio }, [audio.buffer]);
