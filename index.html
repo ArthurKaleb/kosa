@@ -405,7 +405,7 @@
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v3.7</span>
+  <span class="versao" id="versao">v3.8</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -1152,11 +1152,146 @@
   }
   function ligarReconhecimento() {
     if (!escutando || falando || erroVozFatal) return;
-    if (modoDesktop) { ligarVosk(); return; }
+    if (modoDesktop) { ligarWhisper(); return; }
     if (!reconhecimento) return;
     try { reconhecimento.start(); } catch (e) {}
   }
-  // ---- Vosk local pt-BR (desktop): modelo pequeno (~32 MB, baixa 1x) ----
+
+  // ---- Whisper local pt-BR (desktop/exe, v3.8) ----
+  // O Vosk pequeno (31 MB, WER alto em pt-BR) ouvia "nada a ver". O
+  // Whisper-base quantizado (~80 MB, baixa 1x e fica em cache) roda local
+  // no WebView2 via transformers.js/WASM, sem chave nem API. Vosk vira
+  // reserva se o Whisper falhar. Windows Speech (SAPI) foi descartado:
+  // depende de pacote pt-BR instalado e a qualidade é inferior.
+  var whisper = { worker: null, pronto: false, carregando: false, falhou: false,
+    ctx: null, stream: null, no: null, fila: [], transcrevendo: false,
+    gravando: false, trechos: [], pre: [], silencio: 0, ruido: 0.004, inicio: 0 };
+  function ligarWhisper() {
+    if (whisper.falhou) { ligarVosk(); return; }
+    if (whisper.ctx) {
+      if (whisper.ctx.state === 'suspended') whisper.ctx.resume().catch(function () {});
+      estado.textContent = whisper.pronto ? 'escutando (Whisper local)' : 'carregando ouvido Whisper…';
+      return;
+    }
+    if (whisper.carregando) return;
+    whisper.carregando = true;
+    estado.textContent = 'carregando ouvido Whisper (1ª vez baixa ~80 MB)…';
+    try {
+      var codigo = "import { pipeline } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5/+esm';" +
+        "let tr=null;" +
+        "onmessage=async e=>{try{" +
+        "if(e.data.tipo==='carregar'){tr=await pipeline('automatic-speech-recognition','Xenova/whisper-base',{dtype:'q8'});postMessage({tipo:'pronto'});}" +
+        "else if(e.data.tipo==='transcrever'){const out=await tr(e.data.audio,{language:'portuguese',task:'transcribe'});postMessage({tipo:'texto',texto:(out.text||'').trim()});}" +
+        "}catch(err){postMessage({tipo:'erro',mensagem:String(err&&err.message||err)});}};";
+      whisper.worker = new Worker(URL.createObjectURL(new Blob([codigo], { type: 'text/javascript' })), { type: 'module' });
+    } catch (e) { whisperFalhou(e); return; }
+    var tempoLimite = setTimeout(function () {
+      if (!whisper.pronto) whisperFalhou(new Error('tempo esgotado carregando Whisper'));
+    }, 180000);
+    whisper.worker.onmessage = function (e) {
+      var d = e.data || {};
+      if (d.tipo === 'pronto') {
+        whisper.pronto = true; clearTimeout(tempoLimite);
+        estado.textContent = escutando ? 'escutando (Whisper local)' : 'aguardando ordens';
+        processarFilaWhisper();
+      } else if (d.tipo === 'texto') {
+        whisper.transcrevendo = false;
+        var dito = (d.texto || '').replace(/^["“”']+|["“”']+$/g, '').trim()
+          .replace(/^(cosa|coza|cossa)\b/i, 'Kosa');
+        bolhaMic.classList.remove('ouvindo-fala');
+        if (dito && escutando && !falando && !ehEco(dito)) perguntar(dito);
+        else if (escutando && !falando) estado.textContent = 'escutando (Whisper local)';
+        processarFilaWhisper();
+      } else if (d.tipo === 'erro') {
+        whisper.transcrevendo = false;
+        if (!whisper.pronto) whisperFalhou(new Error(d.mensagem));
+        else { estado.textContent = 'escutando (Whisper local)'; processarFilaWhisper(); }
+      }
+    };
+    whisper.worker.onerror = function (e) { if (!whisper.pronto) whisperFalhou(e); };
+    whisper.worker.postMessage({ tipo: 'carregar' });
+    navigator.mediaDevices.getUserMedia({ audio: {
+      echoCancellation: true, noiseSuppression: false,
+      autoGainControl: true, channelCount: 1 } })
+    .then(function (stream) {
+      whisper.stream = stream;
+      whisper.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      whisper.no = whisper.ctx.createScriptProcessor(4096, 1, 1);
+      whisper.no.onaudioprocess = function (ev) { ouvirWhisper(ev.inputBuffer.getChannelData(0)); };
+      whisper.ctx.createMediaStreamSource(stream).connect(whisper.no);
+      whisper.no.connect(whisper.ctx.destination);
+      whisper.carregando = false;
+    })
+    .catch(function (e) { whisper.carregando = false; whisperFalhou(e); });
+  }
+  function whisperFalhou(e) {
+    if (whisper.falhou) return;
+    whisper.falhou = true; whisper.carregando = false;
+    estado.textContent = 'Whisper indisponível — ouvido reserva (Vosk)';
+    if (whisper.worker) { try { whisper.worker.terminate(); } catch (err) {} whisper.worker = null; }
+    if (whisper.ctx) { whisper.ctx.close().catch(function () {}); whisper.ctx = null; }
+    if (whisper.stream) whisper.stream.getTracks().forEach(function (t) { t.stop(); });
+    if (escutando && !falando) ligarVosk();
+  }
+  function ouvirWhisper(amostras) {
+    if (!escutando || falando) { whisper.gravando = false; whisper.trechos = []; whisper.pre = []; return; }
+    var soma = 0;
+    for (var i = 0; i < amostras.length; i++) soma += amostras[i] * amostras[i];
+    var rms = Math.sqrt(soma / amostras.length);
+    var taxa = whisper.ctx.sampleRate;
+    var dur = amostras.length / taxa;
+    if (!whisper.gravando) {
+      whisper.ruido = Math.min(0.02, whisper.ruido * 0.95 + rms * 0.05);
+      whisper.pre.push(new Float32Array(amostras));
+      if (whisper.pre.length > Math.ceil(0.35 / dur)) whisper.pre.shift();
+      if (rms > Math.max(0.012, whisper.ruido * 3.5)) {
+        whisper.gravando = true; whisper.trechos = whisper.pre; whisper.pre = [];
+        whisper.silencio = 0; whisper.inicio = Date.now();
+        bolhaMic.classList.add('ouvindo-fala'); estado.textContent = 'ouvindo você';
+      }
+      return;
+    }
+    whisper.trechos.push(new Float32Array(amostras));
+    if (rms < Math.max(0.008, whisper.ruido * 2)) whisper.silencio += dur; else whisper.silencio = 0;
+    var total = (Date.now() - whisper.inicio) / 1000;
+    if ((whisper.silencio > 0.9 && total > 0.5) || total > 15) {
+      var audio = juntarEDiminuir(whisper.trechos, taxa);
+      whisper.gravando = false; whisper.trechos = []; whisper.silencio = 0;
+      if (audio.length > 6400) { // >0,4s a 16 kHz
+        whisper.fila.push(audio);
+        estado.textContent = 'entendendo…';
+        processarFilaWhisper();
+      } else bolhaMic.classList.remove('ouvindo-fala');
+    }
+  }
+  function juntarEDiminuir(trechos, taxa) {
+    var n = 0, i, j;
+    for (i = 0; i < trechos.length; i++) n += trechos[i].length;
+    var tudo = new Float32Array(n), pos = 0, pico = 0;
+    for (i = 0; i < trechos.length; i++) {
+      tudo.set(trechos[i], pos); pos += trechos[i].length;
+      for (j = 0; j < trechos[i].length; j++) pico = Math.max(pico, Math.abs(trechos[i][j]));
+    }
+    var ganho = pico > 0.01 ? Math.min(4, 0.9 / pico) : 1; // voz baixa sobe, sem estourar
+    var passo = taxa / 16000, m = Math.floor(n / passo), saida = new Float32Array(m);
+    for (i = 0; i < m; i++) {
+      var ini = Math.floor(i * passo), fim = Math.max(ini + 1, Math.floor((i + 1) * passo)), acc = 0;
+      for (j = ini; j < fim && j < n; j++) acc += tudo[j];
+      saida[i] = Math.max(-1, Math.min(1, acc / (fim - ini) * ganho));
+    }
+    return saida;
+  }
+  function processarFilaWhisper() {
+    if (!whisper.pronto || whisper.transcrevendo || !whisper.fila.length) return;
+    whisper.transcrevendo = true;
+    var audio = whisper.fila.shift();
+    whisper.worker.postMessage({ tipo: 'transcrever', audio: audio }, [audio.buffer]);
+  }
+  function pararWhisper() {
+    whisper.gravando = false; whisper.trechos = [];
+    if (whisper.ctx) whisper.ctx.suspend().catch(function () {});
+  }
+  // ---- Vosk local pt-BR (desktop): reserva do Whisper ----
   var vosk = { modelo: null, reconhecedor: null, ctx: null, stream: null, no: null, carregando: false };
   function carregarScript(src) {
     return new Promise(function (ok, falha) {
@@ -1306,7 +1441,7 @@
       estado.textContent = 'microfone mutado';
       limparParcial();
       pararMedidor();
-      if (modoDesktop) pararVosk();
+      if (modoDesktop) { pararWhisper(); pararVosk(); }
       if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
       falaToken++;
       if (watchdog) { clearTimeout(watchdog); watchdog = null; }
