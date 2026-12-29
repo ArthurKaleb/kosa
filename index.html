@@ -411,7 +411,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v6.0</span>
+  <span class="versao" id="versao">v6.1</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -785,10 +785,29 @@
         .replace(/^(de|que|para|pra|:)\s+/, '').trim();
       return { tipo: 'lembrete-criar', texto: textoLembrete, quando: quando };
     }
-    // Print / ler a tela
-    if (/^(tira|tirar|faz|fazer)?\s*(um\s+)?print( da tela)?$/.test(t) ||
-        /^(o que (tem|esta|aparece|voce ve|voce esta vendo) (na|nessa) tela|le a tela|ler a tela|descreve a tela|descrever a tela|olha (pra|para) (a )?tela( e me (diz|fala|conta).*)?|o que voce esta vendo)$/.test(t) ||
-        /\bprint da tela\b/.test(t))
+    // Proatividade da tela: ele pode desligar/ligar os comentários
+    if (/^(para|pare) de comentar (minha tela|o que eu (abro|abrir|faco|estou fazendo))$/.test(t) ||
+        /^(nao|nunca) comenta(r)? (minha tela|o que eu abro)$/.test(t) ||
+        /^desliga (os )?comentarios (da tela|proativos)$/.test(t))
+      return { tipo: 'proativa', ligar: false };
+    if (/^((pode|volta a) )?comentar (minha tela|o que eu (abro|abrir|faco))$/.test(t) ||
+        /^liga (os )?comentarios (da tela|proativos)$/.test(t))
+      return { tipo: 'proativa', ligar: true };
+    // Print / ler a tela (v6.1: "olha minha tela" e variações — antes
+    // só "olha pra tela" batia, o resto caía no Gemini, que dizia que
+    // não podia ver a tela; Arthur corrigiu em 29/12/2026 noite)
+    var telaAlvo = '(?:a\\s+|essa\\s+|esta\\s+|minha\\s+|a minha\\s+|essa minha\\s+)?tela';
+    if (/^(tira|tirar|faz|fazer|printa|printar)?\s*(um\s+)?print( da tela)?$/.test(t) ||
+        /\bprint da tela\b/.test(t) ||
+        new RegExp('^(olha|olhar|olhe|veja|ve|ver|observa|observar|espia|espiar|confere|conferir)\\s+(pra\\s+|para\\s+|aqui\\s+(pra\\s+|para\\s+)?)?' + telaAlvo + '(\\s+e\\s+me\\s+(diz|fala|conta).*)?$').test(t) ||
+        new RegExp('\\b(olha|olhe|veja|observa|espia)\\s+(pra\\s+|para\\s+|aqui\\s+)?(a\\s+|essa\\s+)?minha tela\\b').test(t) ||
+        /^(da|dar|faz|fazer) (uma )?(olhada|espiada) (na|nessa|nesta|minha|a minha) tela( e me (diz|fala|conta).*)?$/.test(t) ||
+        /^(o que (tem|esta|aparece|voce ve|voce esta vendo|voce ta vendo|ta|esta acontecendo) (na|nessa|nesta|minha) tela|o que voce esta vendo|o que voce ve( ai)?)$/.test(t) ||
+        /^(le|ler|descreve|descrever|comenta|comentar) (o que (tem|ta|esta) (na|nessa) tela|(a|essa|minha) tela)( e me (diz|fala|conta).*)?$/.test(t) ||
+        /^(voce )?(consegue|pode) (ver|olhar) (a |essa |minha )?tela( ai)?$/.test(t) ||
+        /^(ta|esta) vendo (a |essa |minha )?tela$/.test(t) ||
+        /^me (diz|fala|conta) o que (tem|ta|esta|voce ve) (na|nessa|minha) tela$/.test(t) ||
+        /^olha o que (tem|ta|esta) (na|nessa|minha) tela$/.test(t))
       return { tipo: 'print', pergunta: String(texto || '').trim() };
     // Mouse
     m = t.match(/^(?:move|mover|mova|coloca|colocar|leva|levar)\s+(?:o\s+)?(?:mouse|cursor)\s+(?:pro|para o|pra o|para|pra|no|na)\s+(centro|canto superior esquerdo|canto superior direito|canto inferior esquerdo|canto inferior direito|canto|esquerda|direita|cima|baixo)$/);
@@ -1173,6 +1192,210 @@
         });
     }, 500);
   }
+
+  // ---- Proatividade da tela (v6.1, pedido do Arthur 29/12/2026) ----
+  // A casca do exe publica window.__kosaJanela {processo, titulo, em}
+  // quando a janela em foco muda. Só TÍTULO e nome do programa, tudo
+  // local no aparelho: print continua só sob pedido dele. Ela comenta
+  // coisa interessante/diferente, pergunta o que ele tá fazendo e dá
+  // conselho quando algo se repete ou dá erro — espaçado pra não
+  // irritar, nunca mutada, nunca por cima de vídeo/música (só erro e
+  // repetição furam), nunca título sensível (banco/login/senha).
+  // Ele desliga falando "para de comentar minha tela".
+  // === PROATIVA-INICIO (puro, testável no Node) ===
+  var JANELAS_CONHECIDAS = [
+    [/youtube/, 'video', 'YouTube'], [/netflix/, 'video', 'Netflix'],
+    [/twitch/, 'video', 'Twitch'], [/spotify/, 'musica', 'Spotify'],
+    [/discord/, 'conversa', 'Discord'], [/whatsapp/, 'conversa', 'WhatsApp'],
+    [/telegram/, 'conversa', 'Telegram'], [/github/, 'codigo', 'GitHub'],
+    [/visual studio code|^code$/, 'codigo', 'VS Code'],
+    [/steam/, 'jogo', 'Steam'], [/minecraft/, 'jogo', 'Minecraft'],
+    [/roblox/, 'jogo', 'Roblox'], [/valorant|league of legends|fortnite|epic games/, 'jogo', 'jogo'],
+    [/wikipedia|classroom|google docs|documentos google|khan academy/, 'estudo', 'estudo'],
+    [/party club|super duper/, 'projeto', 'seu jogo']
+  ];
+  var FRASES_PROATIVAS = {
+    video: ['Vídeo novo aí, Kaleb? O que você tá assistindo?',
+      'Opa, abriu vídeo. É bom esse aí?',
+      'Hmm, vídeo. Me conta o que é depois, Kaleb.'],
+    musica: ['Música nova, Kaleb? O que tá tocando aí?',
+      'Opa, som. Boa escolha?'],
+    jogo: ['Opa, jogo! O que você tá jogando, Kaleb?',
+      'Vai jogar? Boa partida, Kaleb. Me chama se travar em alguma parte.'],
+    codigo: ['Abriu código, Kaleb? Tá mexendo em qual projeto?',
+      'Hora de programar? Se der erro, me mostra a tela que eu olho junto.'],
+    estudo: ['Estudando, Kaleb? Quer que eu te ajude a resumir isso aí?',
+      'Opa, estudo. Se travar em alguma parte, pergunta pra mim.'],
+    conversa: ['Abriu conversa, Kaleb. Quem é? Não vou espiar, prometo.'],
+    projeto: ['Seu jogo na tela, Kaleb! Tá testando ou mexendo nele?'],
+    novo: ['Opa, isso aí é diferente, Kaleb. O que você tá fazendo nisso?',
+      'Programa novo na área? Me conta o que é, Kaleb.']
+  };
+  function classificarJanela(janela) {
+    var processo = limparJarvis((janela && janela.processo) || '').replace(/[. ]exe$/, '').replace(/\./g, ' ');
+    var titulo = limparJarvis((janela && janela.titulo) || '');
+    var junto = processo + ' ' + titulo;
+    if (!processo && !titulo) return null;
+    if (/kosa/.test(titulo) || /kosa/.test(processo)) return null; // ela mesma
+    if (/^(explorer|progman|searchhost|startmenuexperiencehost|shellexperiencehost|textinputhost|dwm|csrss|winlogon|lockapp)$/.test(processo))
+      return null; // área de trabalho / sistema
+    if (/banco|bank|senha|password|login|entrar na conta|privado|incognito|anonimo/.test(junto))
+      return { categoria: 'sensivel', nome: '', interessante: false, chave: processo };
+    if (/erro|error|nao foi possivel|sem internet|sem conexao|pagina nao encontrada|404|falhou|failed|nao responde/.test(titulo))
+      return { categoria: 'erro', nome: processo, interessante: true,
+        chave: 'erro:' + processo + ':' + titulo.slice(0, 60) };
+    for (var i = 0; i < JANELAS_CONHECIDAS.length; i++) {
+      if (JANELAS_CONHECIDAS[i][0].test(junto))
+        return { categoria: JANELAS_CONHECIDAS[i][1], nome: JANELAS_CONHECIDAS[i][2],
+          interessante: true, chave: JANELAS_CONHECIDAS[i][1] + ':' + JANELAS_CONHECIDAS[i][2] };
+    }
+    if (/^(chrome|msedge|firefox|opera|brave)$/.test(processo))
+      return { categoria: 'navegador', nome: 'navegador', interessante: false,
+        chave: 'navegador:' + titulo.slice(0, 60) };
+    if (/configuracoes|settings|gerenciador de tarefas|taskmgr|painel de controle|windows terminal|powershell|cmd/.test(junto))
+      return { categoria: 'sistema', nome: processo, interessante: false, chave: 'sistema:' + processo };
+    // Programa desconhecido: só é "diferente" se nunca viu antes.
+    return { categoria: 'novo', nome: processo, interessante: !(janela && janela.vistoAntes),
+      chave: 'novo:' + processo };
+  }
+  function novoEstadoProativa() {
+    return { chaveAtual: '', categoriaAtual: '', desde: 0, historico: [],
+      ultimoComentarioEm: 0, ultimoPorCategoria: {}, ultimoPorChave: {},
+      rotacao: 0, longaComentadaEm: 0, pulandoComentadoEm: 0 };
+  }
+  // Decide (e registra) um comentário proativo, ou null. contexto:
+  // {podeFalar, somAlto}. Rastreia sempre; só fala quando pode.
+  function decidirComentarioProativo(estado, janela, agora, contexto) {
+    contexto = contexto || {};
+    var info = classificarJanela(janela);
+    if (!info) { estado.chaveAtual = ''; estado.categoriaAtual = ''; return null; }
+    var mudou = info.chave !== estado.chaveAtual;
+    var categoriaAntes = estado.categoriaAtual;
+    if (mudou) {
+      estado.categoriaAnterior = categoriaAntes;
+      estado.chaveAtual = info.chave;
+      estado.categoriaAtual = info.categoria;
+      estado.desde = agora;
+      estado.historico.push({ chave: info.chave, categoria: info.categoria, em: agora });
+      estado.historico = estado.historico.filter(function (h) { return agora - h.em < 900000; });
+    }
+    if (!contexto.podeFalar || info.categoria === 'sensivel') return null;
+    var estavel = agora - estado.desde;
+    function registrar(tipo) {
+      estado.ultimoComentarioEm = agora;
+      estado.ultimoPorCategoria[info.categoria] = agora;
+      estado.ultimoPorChave[info.chave + ':' + tipo] = agora;
+    }
+    function esfriou(chaveTipo, ms) {
+      return agora - (estado.ultimoPorChave[info.chave + ':' + chaveTipo] || 0) >= ms;
+    }
+    // Repetição: mesma coisa aberta 3+ vezes em 10 min = conselho.
+    var vezes = estado.historico.filter(function (h) {
+      return h.chave === info.chave && agora - h.em < 600000;
+    }).length;
+    if (vezes >= 3 && estavel < 180000 && esfriou('repeticao', 900000) &&
+        agora - estado.ultimoComentarioEm >= 60000) {
+      registrar('repeticao');
+      return { tipo: 'repeticao', expressao: 'curioso', frase:
+        info.categoria === 'erro' || info.categoria === 'navegador'
+          ? 'Kaleb, você já tentou abrir isso umas ' + vezes + ' vezes. Dá uma olhada na rede, ou espera carregar um pouco — se quiser, eu pesquiso o erro pra você.'
+          : 'Kaleb, você já abriu isso umas ' + vezes + ' vezes seguidas. Tá travando em alguma coisa? Posso ajudar.' };
+    }
+    // Erro na tela: conselho rápido, sem repetir toda hora.
+    if (info.categoria === 'erro' && estavel >= 4000 && estavel < 180000 &&
+        esfriou('erro', 600000) && agora - estado.ultimoComentarioEm >= 120000) {
+      registrar('erro');
+      return { tipo: 'erro', expressao: 'curioso', frase:
+        'Opa, deu erro aí, Kaleb. Quer que eu olhe sua tela e tente entender o que foi?' };
+    }
+    // Pulando de janela em janela: oferece ajuda.
+    var recentes = estado.historico.filter(function (h) { return agora - h.em < 180000; });
+    var distintas = {};
+    recentes.forEach(function (h) { distintas[h.chave] = 1; });
+    if (Object.keys(distintas).length >= 6 &&
+        agora - estado.pulandoComentadoEm >= 900000 &&
+        agora - estado.ultimoComentarioEm >= 240000) {
+      estado.pulandoComentadoEm = agora;
+      registrar('pulando');
+      return { tipo: 'pulando', expressao: 'curioso', frase:
+        'Você tá pulando de janela em janela, Kaleb. Tá procurando alguma coisa? Posso ajudar a achar.' };
+    }
+    // Coisa interessante/diferente: pergunta o que ele tá fazendo.
+    // Espaçado: 4 min entre comentários, 20 min por categoria, e não
+    // fala por cima de vídeo/música com som alto.
+    if (info.interessante && info.categoria !== 'erro' &&
+        estavel >= 8000 && estavel < 90000 &&
+        info.categoria !== estado.categoriaAnterior &&
+        !(contexto.somAlto && (info.categoria === 'video' || info.categoria === 'musica')) &&
+        agora - estado.ultimoComentarioEm >= 240000 &&
+        agora - (estado.ultimoPorCategoria[info.categoria] || 0) >= 1200000) {
+      registrar('curiosidade');
+      var frases = FRASES_PROATIVAS[info.categoria] || FRASES_PROATIVAS.novo;
+      var frase = frases[estado.rotacao++ % frases.length];
+      return { tipo: 'curiosidade', expressao: 'curioso', frase: frase };
+    }
+    // Sessão longa na mesma coisa: pausa pra água (1x por hora).
+    if (info.interessante && estavel >= 2700000 &&
+        agora - estado.longaComentadaEm >= 3600000 &&
+        agora - estado.ultimoComentarioEm >= 240000) {
+      estado.longaComentadaEm = agora;
+      registrar('longa');
+      return { tipo: 'longa', expressao: 'feliz', frase:
+        'Você tá nisso há um tempão, Kaleb. Pausa pra uma água? Eu fico aqui.' };
+    }
+    return null;
+  }
+  // === PROATIVA-FIM ===
+  var estadoProativa = novoEstadoProativa();
+  var ultimaExpressaoProativa = 0;
+  function proativaLigada() {
+    try { return localStorage.getItem('kosa-proativa') !== '0'; } catch (e) { return true; }
+  }
+  function janelaAtualResumo() {
+    // Só categoria/nome conhecido vai pro Gemini — título cru, nunca.
+    if (!noExe() || !window.__kosaJanela) return '';
+    if (Date.now() - (window.__kosaJanela.em || 0) > 30000) return '';
+    var info = classificarJanela(window.__kosaJanela);
+    if (!info || info.categoria === 'sensivel' || !info.nome) return '';
+    return info.nome;
+  }
+  function vigiarJanelaAtiva() {
+    if (!noExe() || !window.__kosaJanela) return;
+    if (Date.now() - (window.__kosaJanela.em || 0) > 15000) return;
+    var janela = window.__kosaJanela;
+    // Programa nunca visto = "algo diferente" (só o nome fica guardado)
+    try {
+      var vistos = JSON.parse(localStorage.getItem('kosa-apps-vistos') || '[]');
+      var proc = limparJarvis(janela.processo || '');
+      janela.vistoAntes = vistos.indexOf(proc) >= 0;
+      if (proc && !janela.vistoAntes) {
+        vistos.push(proc);
+        localStorage.setItem('kosa-apps-vistos', JSON.stringify(vistos.slice(-80)));
+      }
+    } catch (e) { janela.vistoAntes = true; }
+    var info = classificarJanela(janela);
+    var agora = Date.now();
+    // Mascotinho olha curioso pra coisa nova (sem falar nada ainda)
+    if (info && info.interessante && info.chave !== estadoProativa.chaveAtual &&
+        agora - ultimaExpressaoProativa >= 30000 &&
+        !(typeof falando !== 'undefined' && falando)) {
+      ultimaExpressaoProativa = agora;
+      if (window.Carinha && Carinha.expressao) Carinha.expressao('curioso', 2000);
+    }
+    var podeFalar = proativaLigada() &&
+      (typeof escutando === 'undefined' || escutando) && // mutada = quieta
+      !(typeof falando !== 'undefined' && falando) &&
+      agora - (window.__kosaUltimaRespostaEm || 0) >= 20000; // não atropela conversa
+    var comentario = decidirComentarioProativo(estadoProativa, janela, agora,
+      { podeFalar: podeFalar, somAlto: somPcAlto() });
+    if (!comentario) return;
+    if (window.Carinha && Carinha.expressao)
+      Carinha.expressao(comentario.expressao || 'curioso', 2600);
+    registrarConversa('kosa', comentario.frase);
+    responder(comentario.frase, 'proativa · ' + comentario.tipo);
+  }
+  setInterval(vigiarJanelaAtiva, 3000);
+
   // ---- Reconhecimento de voz por aproximação (pitch/energia) ----
   // Amostras vêm do medidor do microfone (coletarAmostraVoz). Perfil
   // salvo em localStorage; classifica provável Arthur/outro e NUNCA
@@ -1379,6 +1602,14 @@
       return true;
     }
     if (cmd.tipo === 'print') { pedirPrint(cmd.pergunta); return true; }
+    if (cmd.tipo === 'proativa') {
+      try { localStorage.setItem('kosa-proativa', cmd.ligar ? '1' : '0'); } catch (e) {}
+      responderJarvis(texto, cmd.ligar
+        ? 'Beleza, Kaleb: volto a comentar o que você abrir por aqui.'
+        : 'Beleza, Kaleb: paro de comentar sua tela. É só pedir pra voltar.',
+        'jarvis · proativa');
+      return true;
+    }
     if (cmd.tipo === 'clima') {
       climaFrase(cmd.cidade, cmd.dia).then(function (frase) {
         responderJarvis(texto, frase, 'jarvis · clima');
@@ -1539,6 +1770,12 @@
       'Para uma anotação livre use [[NOTA: texto curto]]. Se ele corrigir um fato, use a mesma chave com o valor novo. ' +
       'Se ele pedir pra esquecer algo, use [[ESQUECER: chave]]. ' +
       'Nunca anote senhas, chaves, códigos ou dados sensíveis. Não anote conversa passageira nem o que já está nas memórias. ' +
+      'Você PODE ver a tela dele: quando ele pedir pra olhar/ver/ler a tela ou perguntar o que tem nela, ' +
+      'responda curto tipo "Deixa eu olhar, Kaleb." e acrescente NO FIM o marcador [[OLHAR_TELA: o pedido dele]] — ' +
+      'o sistema tira o print e você comenta na sequência. NUNCA diga que não pode ver a tela nem que não tem acesso a ela. ' +
+      (janelaAtualResumo()
+        ? 'Agora ele está com ' + janelaAtualResumo() + ' aberto na frente (só o nome do programa; você não está vendo o conteúdo sem print). '
+        : '') +
       'Você tem autonomia no PC dele SOMENTE quando ele pedir: abrir programa, abrir site, pesquisar no Google, ' +
       'fechar ou minimizar programa/janela, e ajustar volume ou brilho. ' +
       'Nesses casos acrescente NO FIM, sem mencionar na parte falada, um marcador: [[ABRIR_PROGRAMA: nome do programa]], ' +
@@ -1554,7 +1791,14 @@
   function processarMemoriasDaResposta(texto) {
     var anotadas = [];
     var frasesExtras = []; // confirmação do fechar precisa ser falada
-    var limpo = String(texto || '').replace(/\[\[(ABRIR_PROGRAMA|ABRIR_SITE|PESQUISAR):\s*([^\]]+)\]\]/gi,
+    var limpo = String(texto || '').replace(/\[\[OLHAR_TELA:\s*([^\]]+)\]\]/gi,
+      function (todo, corpo) {
+        try {
+          anotadas.push('olhar tela');
+          setTimeout(function () { pedirPrint(corpo.trim() || 'o que tem na tela?'); }, 1200);
+        } catch (e) {}
+        return '';
+      }).replace(/\[\[(ABRIR_PROGRAMA|ABRIR_SITE|PESQUISAR):\s*([^\]]+)\]\]/gi,
       function (todo, tipo, corpo) {
         try {
           var mapa = { ABRIR_PROGRAMA: 'programa', ABRIR_SITE: 'site', PESQUISAR: 'pesquisa' };
@@ -1633,6 +1877,15 @@
   function perguntarApi(text) {
     if (!chaveApi()) return Promise.reject(new Error('sem-chave'));
     return apiGemini(text).then(function (t) {
+      // Rede de segurança (v6.1): se ele pediu pra olhar a tela e o
+      // Gemini mesmo assim recusou, tira o print de verdade.
+      var pediuTela = /\b(tela|print)\b/.test(limparJarvis(text)) &&
+        /\b(olha|olhar|ve|ver|le|ler|descreve|mostra)\b/.test(limparJarvis(text));
+      var recusou = /nao (posso|consigo|tenho acesso)[^.]*tela|sem acesso a (sua )?tela/.test(limparJarvis(t));
+      if (pediuTela && recusou && t.indexOf('OLHAR_TELA') < 0) {
+        setTimeout(function () { pedirPrint(text); }, 1200);
+        t = 'Deixa eu olhar, Kaleb.';
+      }
       var proc = processarMemoriasDaResposta(t);
       registrarConversa('usuario', text);
       registrarConversa('kosa', proc.texto);
