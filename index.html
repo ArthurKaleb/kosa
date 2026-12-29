@@ -205,24 +205,24 @@
     padding: 6px 2px; border-bottom: 1px solid transparent; transition: all .2s;
   }
   .botao-flutuar:hover { color: var(--tinta); border-bottom-color: var(--tinta); }
-  .versao {
-    position: fixed; left: 30px; bottom: 24px; z-index: 30;
-    font-size: 11px; letter-spacing: .22em; color: var(--suave);
-    font-variant-numeric: tabular-nums; user-select: none;
-  }
+  .rodape-esq { position: fixed; left: 30px; bottom: 18px; z-index: 30;
+    display: flex; align-items: center; gap: 26px; flex-wrap: wrap;
+    max-width: calc(100vw - 120px); }
+  .versao { font-size: 11px; letter-spacing: .22em; color: var(--suave);
+    font-variant-numeric: tabular-nums; user-select: none; white-space: nowrap; }
 
 
-  .botao-chave { position: fixed; left: 86px; bottom: 20px; z-index: 30; background: transparent;
+  .botao-chave { white-space: nowrap; background: transparent;
     border: 0; cursor: pointer; color: var(--suave); opacity: .35; font: inherit; font-size: 11px;
     letter-spacing: .22em; text-transform: uppercase; padding: 4px 2px; transition: opacity .2s, color .2s; }
   .botao-chave:hover, .botao-chave:focus-visible { opacity: 1; color: var(--tinta); }
   .botao-chave.ligada { opacity: .55; }
-  .link-modelo { position: fixed; left: 150px; bottom: 20px; z-index: 30; color: var(--suave);
+  .link-modelo { white-space: nowrap; color: var(--suave);
     opacity: .35; font-size: 11px; letter-spacing: .22em; text-transform: uppercase;
     padding: 4px 2px; text-decoration: none; transition: opacity .2s, color .2s; }
   .link-modelo:hover, .link-modelo:focus-visible { opacity: 1; color: var(--tinta); }
   button.link-modelo { background: transparent; border: 0; cursor: pointer; font: inherit; }
-  .botao-api { position: fixed; left: 238px; bottom: 20px; z-index: 30; background: transparent;
+  .botao-api { white-space: nowrap; background: transparent;
     border: 0; cursor: pointer; font: inherit; font-size: 11px; letter-spacing: .22em;
     text-transform: uppercase; color: var(--suave); opacity: .35; padding: 6px 2px; }
   .botao-api:hover, .botao-api:focus-visible { opacity: 1; color: var(--tinta); }
@@ -247,7 +247,7 @@
 
   /* ===== Modo papel de parede (Lively): ?papel=1 ===== */
   .papel { display: none; }
-  body.modo-papel .palco, body.modo-papel .versao, body.modo-papel .botao-flutuar,
+  body.modo-papel .palco, body.modo-papel .rodape-esq, body.modo-papel .botao-flutuar,
   body.modo-papel .bolha-mic, body.modo-papel .tres-pontos, body.modo-papel .historico { display: none !important; }
   body.modo-papel { background: radial-gradient(120% 90% at 50% 0%, #ffffff 0%, #f4f4f0 55%, #e8e8e1 100%); }
   body.modo-papel .papel {
@@ -315,10 +315,9 @@
     .nivel-mic { right: 82px; bottom: calc(42px + env(safe-area-inset-bottom)); }
     .botao-flutuar { display: none; }
     .tres-pontos { right: 6px; top: calc(29% + 150px); padding: 14px; }
-    .versao { left: 16px; bottom: calc(30px + env(safe-area-inset-bottom)); }
-    .link-modelo { left: 122px; bottom: calc(16px + env(safe-area-inset-bottom)); padding: 14px 8px; }
-    .botao-chave { left: 58px; bottom: calc(16px + env(safe-area-inset-bottom));
-      padding: 14px 10px; opacity: .55; }
+    .rodape-esq { left: 16px; bottom: calc(14px + env(safe-area-inset-bottom));
+      gap: 14px; max-width: calc(100vw - 96px); }
+    .link-modelo, .botao-chave, .botao-api { padding: 14px 4px; opacity: .55; }
     .painel-chave { left: 16px; right: 16px; width: auto;
       bottom: calc(72px + env(safe-area-inset-bottom));
       background: rgba(255,255,255,.94); backdrop-filter: blur(10px);
@@ -405,17 +404,15 @@
 <script>
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
-<div class="versao" id="versao">v3.5</div>
-<button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
-<button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
-<button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
+<div class="rodape-esq">
+  <span class="versao" id="versao">v3.6</span>
+  <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
+  <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
+  <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
+</div>
 <div class="painel-chave painel-api" id="painel-api">
-  <label for="campo-api">1 · Gemini (grátis)</label>
+  <label for="campo-api">Gemini (grátis)</label>
   <input id="campo-api" type="password" autocomplete="off" placeholder="cola a chave do Gemini">
-  <label for="campo-groq">2 · Groq (grátis, reserva)</label>
-  <input id="campo-groq" type="password" autocomplete="off" placeholder="cola a chave do Groq">
-  <label for="campo-openrouter">3 · OpenRouter (grátis, reserva)</label>
-  <input id="campo-openrouter" type="password" autocomplete="off" placeholder="cola a chave do OpenRouter">
   <div class="acoes">
     <button id="salvar-api" type="button">Salvar</button>
     <button id="apagar-api" type="button">Apagar</button>
@@ -575,9 +572,7 @@
     if (historicoConversa.length > 20) historicoConversa = historicoConversa.slice(-20);
   }
   function chaveApi() { try { return localStorage.getItem('kosa-api-chave') || ''; } catch (e) { return ''; } }
-  function chaveGroq() { try { return localStorage.getItem('kosa-groq-chave') || ''; } catch (e) { return ''; } }
-  function chaveOpenRouter() { try { return localStorage.getItem('kosa-openrouter-chave') || ''; } catch (e) { return ''; } }
-  function algumaChaveApi() { return !!(chaveApi() || chaveGroq() || chaveOpenRouter()); }
+  function algumaChaveApi() { return !!chaveApi(); }
   function marcarModelo() {
     var b = document.getElementById('botao-modelo');
     if (b) b.textContent = 'modelo: ' + (modoModelo === 'api' ? 'api' : 'nosso');
@@ -595,12 +590,6 @@
       'Se não souber, diga que não sabe. Nunca invente lembranças nem finja ser humana. ' +
       'Sua resposta aparece numa linha e é falada em voz alta: seja breve (1 a 3 frases). ' +
       'Mantenha o assunto e o contexto das mensagens anteriores desta conversa.';
-  }
-  function mensagensApi(text) {
-    return [{ role: 'system', content: sistemaPrompt() }]
-      .concat(historicoConversa.slice(-10).map(function (m) {
-        return { role: m.papel === 'usuario' ? 'user' : 'assistant', content: m.texto };
-      })).concat([{ role: 'user', content: text }]);
   }
   function apiGemini(text) {
     var chave = chaveApi();
@@ -633,51 +622,13 @@
     }
     return tentar(0);
   }
-  function apiCompativel(text, url, chave, modelo, nome) {
-    if (!chave) return Promise.reject(new Error('sem-chave-' + nome));
-    return fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + chave },
-      body: JSON.stringify({ model: modelo, messages: mensagensApi(text), temperature: 0.7, max_tokens: 300 })
-    }).then(function (r) {
-      if (!r.ok) throw new Error(nome + ' ' + r.status);
-      return r.json();
-    }).then(function (j) {
-      var t = j && j.choices && j.choices[0] && j.choices[0].message &&
-        String(j.choices[0].message.content || '').trim();
-      if (!t) throw new Error(nome + ' vazio');
-      return t;
-    });
-  }
-  // Cascata: Gemini -> Groq -> OpenRouter. Só tenta quem tem chave colada.
-  // Limite/erro numa, passa pra próxima sozinha. Sem memória pessoal em nenhuma.
   function perguntarApi(text) {
-    var cadeia = [
-      { nome: 'Gemini', tem: !!chaveApi(), chamar: function () { return apiGemini(text); } },
-      { nome: 'Groq', tem: !!chaveGroq(), chamar: function () {
-          return apiCompativel(text, 'https://api.groq.com/openai/v1/chat/completions',
-            chaveGroq(), 'openai/gpt-oss-120b', 'Groq'); } },
-      { nome: 'OpenRouter', tem: !!chaveOpenRouter(), chamar: function () {
-          return apiCompativel(text, 'https://openrouter.ai/api/v1/chat/completions',
-            chaveOpenRouter(), 'openrouter/free', 'OpenRouter'); } }
-    ].filter(function (x) { return x.tem; });
-    if (!cadeia.length) return Promise.reject(new Error('sem-chave'));
-    var erros = [];
-    function tentar(i) {
-      return cadeia[i].chamar().then(function (t) {
-        registrarConversa('usuario', text);
-        registrarConversa('kosa', t);
-        return { texto: t, via: cadeia[i].nome, tentou: erros };
-      }).catch(function (e) {
-        erros.push(e.message);
-        if (i + 1 < cadeia.length) {
-          estado.textContent = cadeia[i].nome + ' falhou/limitou — tentando ' + cadeia[i + 1].nome + '…';
-          return tentar(i + 1);
-        }
-        throw new Error(erros.join(' · '));
-      });
-    }
-    return tentar(0);
+    if (!chaveApi()) return Promise.reject(new Error('sem-chave'));
+    return apiGemini(text).then(function (t) {
+      registrarConversa('usuario', text);
+      registrarConversa('kosa', t);
+      return { texto: t, via: 'Gemini', tentou: [] };
+    });
   }
   function perguntarHibrida(text, metaExtra) {
     return KosaAPI.ready.then(function () {
@@ -747,9 +698,7 @@
     var painel = document.getElementById('painel-api');
     var aviso = document.getElementById('aviso-api');
     var campos = [
-      { el: document.getElementById('campo-api'), chave: 'kosa-api-chave', nome: 'Gemini' },
-      { el: document.getElementById('campo-groq'), chave: 'kosa-groq-chave', nome: 'Groq' },
-      { el: document.getElementById('campo-openrouter'), chave: 'kosa-openrouter-chave', nome: 'OpenRouter' }
+      { el: document.getElementById('campo-api'), chave: 'kosa-api-chave', nome: 'Gemini' }
     ];
     function guardadas() {
       return campos.filter(function (c) {
@@ -760,8 +709,8 @@
       painel.classList.toggle('aberto');
       var g = guardadas();
       aviso.textContent = g.length
-        ? 'cascata ligada: ' + g.join(' → ') + ' (nesta ordem)'
-        : 'cola pelo menos uma: Gemini, Groq ou OpenRouter';
+        ? 'API ligada: Gemini'
+        : 'cola a chave do Gemini';
       if (painel.classList.contains('aberto')) campos[0].el.focus();
     });
     document.getElementById('fechar-api').addEventListener('click', function () {
@@ -773,7 +722,7 @@
         try { localStorage.removeItem(c.chave); } catch (e) {}
         c.el.value = '';
       });
-      aviso.textContent = 'todas as chaves apagadas deste aparelho'; marcarModelo();
+      aviso.textContent = 'chave apagada deste aparelho'; marcarModelo();
     });
     document.getElementById('salvar-api').addEventListener('click', function () {
       var novas = [];
@@ -785,13 +734,13 @@
         }
         c.el.value = '';
       });
-      if (!novas.length && !guardadas().length) { aviso.textContent = 'cola pelo menos uma chave'; return; }
-      aviso.textContent = 'testando a cascata…'; marcarModelo();
+      if (!novas.length && !guardadas().length) { aviso.textContent = 'cola a chave do Gemini'; return; }
+      aviso.textContent = 'testando o Gemini…'; marcarModelo();
       perguntarApi('responde só: ok').then(function (r) {
-        aviso.textContent = 'cascata ligada ✓ respondeu via ' + r.via + ' (' + guardadas().join(' → ') + ')';
+        aviso.textContent = 'API ligada ✓ respondeu via Gemini';
         historicoConversa = historicoConversa.slice(0, -2);
       }).catch(function (e) {
-        aviso.textContent = 'guardada(s), mas o teste falhou (' + e.message + ') — confere as chaves';
+        aviso.textContent = 'guardada, mas o teste falhou (' + e.message + ') — confere a chave';
       });
     });
     campos.forEach(function (c) {
