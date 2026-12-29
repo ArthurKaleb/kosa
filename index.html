@@ -405,7 +405,7 @@
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v3.6</span>
+  <span class="versao" id="versao">v3.7</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -1166,7 +1166,11 @@
     });
   }
   function ligarVosk() {
-    if (vosk.ctx) { vosk.ctx.resume().catch(function () {}); return; }
+    if (vosk.ctx) {
+      if (vosk.ctx.state === 'suspended') vosk.ctx.resume().catch(function () {});
+      estado.textContent = 'escutando (local)';
+      return;
+    }
     if (vosk.carregando) return;
     vosk.carregando = true;
     estado.textContent = 'carregando ouvido local (Vosk pt-BR)…';
@@ -1189,6 +1193,7 @@
         vosk.reconhecedor = new vosk.modelo.KaldiRecognizer(vosk.ctx.sampleRate);
         vosk.reconhecedor.on('result', function (m) {
           var dito = m && m.result && m.result.text ? m.result.text.trim() : '';
+          limparParcial();
           bolhaMic.classList.remove('ouvindo-fala');
           if (dito && escutando && !falando && !ehEco(dito)) perguntar(dito);
         });
@@ -1197,6 +1202,9 @@
           if (parcial && escutando && !falando) {
             bolhaMic.classList.add('ouvindo-fala');
             estado.textContent = 'ouvindo você';
+            // resgate igual ao Chrome: parcial parado 1,8s vira pergunta
+            parcialAtual = parcial.trim();
+            agendarResgateParcial();
           }
         });
         vosk.no = vosk.ctx.createScriptProcessor(4096, 1, 1);
@@ -1224,7 +1232,12 @@
       })
       .catch(function (e) {
         vosk.carregando = false;
-        mostrarErroVoz('erro no ouvido local: ' + (e && e.message || e));
+        vosk.ctx = null;
+        if (!vosk.tentouDeNovo && escutando) {
+          vosk.tentouDeNovo = true;
+          estado.textContent = 'ouvido local falhou, tentando de novo…';
+          setTimeout(ligarVosk, 3000);
+        } else mostrarErroVoz('erro no ouvido local: ' + (e && e.message || e));
       });
   }
   function pararVosk() {
