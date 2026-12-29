@@ -411,7 +411,7 @@
   if (/[?&]desktop=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v5.2</span>
+  <span class="versao" id="versao">v5.4</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -419,6 +419,8 @@
 <div class="painel-chave painel-api" id="painel-api">
   <label for="campo-api">Gemini (grátis)</label>
   <input id="campo-api" type="password" autocomplete="off" placeholder="cola a chave do Gemini">
+  <label for="campo-ouvido" style="margin-top:10px">Ouvido rápido do exe — Deepgram (opcional, $200 grátis)</label>
+  <input id="campo-ouvido" type="password" autocomplete="off" placeholder="cola a chave do Deepgram">
   <div class="acoes">
     <button id="salvar-api" type="button">Salvar</button>
     <button id="apagar-api" type="button">Apagar</button>
@@ -706,7 +708,8 @@
     var painel = document.getElementById('painel-api');
     var aviso = document.getElementById('aviso-api');
     var campos = [
-      { el: document.getElementById('campo-api'), chave: 'kosa-api-chave', nome: 'Gemini' }
+      { el: document.getElementById('campo-api'), chave: 'kosa-api-chave', nome: 'Gemini' },
+      { el: document.getElementById('campo-ouvido'), chave: 'kosa-deepgram-chave', nome: 'Deepgram' }
     ];
     function guardadas() {
       return campos.filter(function (c) {
@@ -717,7 +720,7 @@
       painel.classList.toggle('aberto');
       var g = guardadas();
       aviso.textContent = g.length
-        ? 'API ligada: Gemini'
+        ? 'ligado: ' + g.join(' + ')
         : 'cola a chave do Gemini';
       if (painel.classList.contains('aberto')) campos[0].el.focus();
     });
@@ -742,7 +745,8 @@
         }
         c.el.value = '';
       });
-      if (!novas.length && !guardadas().length) { aviso.textContent = 'cola a chave do Gemini'; return; }
+      if (!novas.length && !guardadas().length) { aviso.textContent = 'cola uma chave'; return; }
+      if (novas.indexOf('Gemini') < 0) { aviso.textContent = 'ouvido rápido ligado ✓ (Deepgram) — reabre o exe'; marcarModelo(); return; }
       aviso.textContent = 'testando o Gemini…'; marcarModelo();
       perguntarApi('responde só: ok').then(function (r) {
         aviso.textContent = 'API ligada ✓ respondeu via Gemini';
@@ -1188,12 +1192,112 @@
   }
   function ligarReconhecimento() {
     if (!escutando || falando || erroVozFatal) return;
-    if (modoDesktop) { ligarWhisper(); return; }
+    if (modoDesktop) { if (chaveDeepgram() && !dg.falhou) ligarDeepgram(); else ligarWhisper(); return; }
     if (!reconhecimento) return;
     try { reconhecimento.start(); } catch (e) {}
   }
 
-  // ---- Ouvido do desktop/exe (v3.9): Google (Gemini) primeiro ----
+
+  // ---- Ouvido rápido do exe: Deepgram streaming (v5.4) ----
+  // Pesquisa 29/12: Groq Whisper é rápido/grátis mas sem CORS no
+  // navegador (precisaria proxy); Google Cloud STT só 60min/mês
+  // grátis e exige projeto/billing; Deepgram Nova-3 aceita
+  // WebSocket direto do navegador, pt-BR, $200 de crédito grátis
+  // sem cartão (~700h), latência de streaming. Sem chave: Whisper-base
+  // local (preciso) continua sendo o ouvido.
+  function chaveDeepgram() { try { return localStorage.getItem('kosa-deepgram-chave') || ''; } catch (e) { return ''; } }
+  var dg = { ws: null, ctx: null, stream: null, no: null, falhou: false,
+    carregando: false, finais: [], reconectar: null, keepalive: null };
+  function ligarDeepgram() {
+    if (dg.ctx && dg.ws && dg.ws.readyState <= 1) {
+      if (dg.ctx.state === 'suspended') dg.ctx.resume().catch(function () {});
+      estado.textContent = 'escutando (ouvido rápido)';
+      return;
+    }
+    if (dg.carregando) return;
+    dg.carregando = true;
+    estado.textContent = 'ligando ouvido rápido…';
+    navigator.mediaDevices.getUserMedia({ audio: {
+      echoCancellation: true, noiseSuppression: false,
+      autoGainControl: true, channelCount: 1 } })
+    .then(function (stream) {
+      dg.stream = stream;
+      dg.ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+      dg.no = dg.ctx.createScriptProcessor(4096, 1, 1);
+      dg.no.onaudioprocess = function (ev) {
+        if (!escutando || falando || !dg.ws || dg.ws.readyState !== 1) return;
+        var inp = ev.inputBuffer.getChannelData(0);
+        var pcm = new Int16Array(inp.length);
+        for (var i = 0; i < inp.length; i++) {
+          var x = Math.max(-1, Math.min(1, inp[i] * 1.6));
+          pcm[i] = x < 0 ? x * 32768 : x * 32767;
+        }
+        try { dg.ws.send(pcm.buffer); } catch (e) {}
+      };
+      dg.ctx.createMediaStreamSource(stream).connect(dg.no);
+      dg.no.connect(dg.ctx.destination);
+      conectarDeepgram();
+      dg.carregando = false;
+    })
+    .catch(function () { dg.carregando = false; dgFalhou(); });
+  }
+  function conectarDeepgram() {
+    var url = 'wss://api.deepgram.com/v1/listen?model=nova-3&language=pt' +
+      '&encoding=linear16&sample_rate=16000&channels=1&interim_results=true' +
+      '&endpointing=500&utterance_end_ms=1000&smart_format=true&vad_events=true';
+    try { dg.ws = new WebSocket(url, ['token', chaveDeepgram()]); }
+    catch (e) { dgFalhou(); return; }
+    dg.ws.onopen = function () {
+      estado.textContent = 'escutando (ouvido rápido)';
+      clearInterval(dg.keepalive);
+      dg.keepalive = setInterval(function () {
+        if (dg.ws && dg.ws.readyState === 1) {
+          try { dg.ws.send(JSON.stringify({ type: 'KeepAlive' })); } catch (e) {}
+        }
+      }, 8000);
+    };
+    dg.ws.onmessage = function (ev) {
+      var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
+      if (d.type === 'SpeechStarted') { bolhaMic.classList.add('ouvindo-fala'); estado.textContent = 'ouvindo você'; return; }
+      if (d.type === 'UtteranceEnd') { entregarDeepgram(); return; }
+      var alt = d.channel && d.channel.alternatives && d.channel.alternatives[0];
+      var texto = alt && (alt.transcript || '').trim();
+      if (!texto) return;
+      if (d.is_final) {
+        dg.finais.push(texto);
+        if (d.speech_final) entregarDeepgram();
+      } else estado.textContent = 'ouvindo: ' + texto.slice(0, 60);
+    };
+    dg.ws.onerror = function () { /* onclose decide */ };
+    dg.ws.onclose = function (ev) {
+      clearInterval(dg.keepalive);
+      if (!escutando) return;
+      if (ev.code === 1008 || ev.code === 4001 || ev.code === 4008) { dgFalhou(); return; }
+      estado.textContent = 'ouvido rápido reconectando…';
+      clearTimeout(dg.reconectar);
+      dg.reconectar = setTimeout(function () { if (escutando && !dg.falhou) conectarDeepgram(); }, 1500);
+    };
+  }
+  function entregarDeepgram() {
+    var dito = dg.finais.join(' ').trim(); dg.finais = [];
+    bolhaMic.classList.remove('ouvindo-fala');
+    if (!dito) { if (escutando && !falando) estado.textContent = 'escutando (ouvido rápido)'; return; }
+    entregarTranscricao(dito);
+  }
+  function dgFalhou() {
+    dg.falhou = true;
+    estado.textContent = 'ouvido rápido indisponível — ouvido local';
+    pararDeepgram();
+    if (escutando && !falando) ligarWhisper();
+  }
+  function pararDeepgram() {
+    clearTimeout(dg.reconectar); clearInterval(dg.keepalive);
+    if (dg.ws) { try { dg.ws.close(); } catch (e) {} dg.ws = null; }
+    if (dg.ctx) { dg.ctx.suspend().catch(function () {}); }
+    dg.finais = [];
+  }
+
+  // ---- Ouvido do desktop/exe: local Whisper-base / reserva Gemini ----
   // Arthur pediu o reconhecimento do Google no exe, sem mudar a web
   // (no navegador segue o Web Speech do Chrome, intacto). No WebView2 o
   // Web Speech falha, então aqui o áudio da frase é gravado localmente
@@ -1205,10 +1309,10 @@
   var whisper = { worker: null, pronto: false, carregando: false, falhou: false,
     ctx: null, stream: null, no: null, fila: [], transcrevendo: false,
     gravando: false, trechos: [], pre: [], silencio: 0, ruido: 0.004, inicio: 0,
-    geminiFalhou: false, geminiFalhas: 0, ultimoAudio: null };
+    geminiFalhou: false, geminiFalhas: 0, ultimoAudio: null, vigia: null, via: '' };
   function rotuloOuvido() { // local primeiro (Arthur 29/12): Gemini só reserva
-    return whisper.pronto ? 'escutando (local rápido)'
-      : 'carregando ouvido local (1ª vez baixa ~40 MB)…';
+    return whisper.pronto ? 'escutando (local preciso)'
+      : 'carregando ouvido local preciso (1ª vez baixa o modelo)…';
   }
   function ligarWhisper() {
     if (whisper.falhou) { ligarVosk(); return; }
@@ -1240,11 +1344,19 @@
   function carregarWorkerWhisper() {
     if (whisper.worker || whisper.pronto || whisper.falhou) return;
     try {
-      var codigo = "import { pipeline } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5/+esm';" +
+      // Whisper-BASE (preciso; o tiny errava "piada"->"pedra" no teste
+      // do Arthur). WebGPU quando houver (encoder fp32 + decoder q4),
+      // senão WASM q8 com threads. Aquecimento com silêncio p/ a 1ª
+      // frase real não pagar o custo de compilação.
+      var codigo = "import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5/+esm';" +
         "let tr=null;" +
+        "async function carregar(){try{env.backends.onnx.wasm.numThreads=Math.min(4,(navigator.hardwareConcurrency||2));}catch(_){}" +
+        "let gpu=false;try{gpu=!!(navigator.gpu&&await navigator.gpu.requestAdapter());}catch(_){}" +
+        "if(gpu){try{tr=await pipeline('automatic-speech-recognition','Xenova/whisper-base',{device:'webgpu',dtype:{encoder_model:'fp32',decoder_model_merged:'q4'}});return 'webgpu';}catch(_){tr=null;}}" +
+        "tr=await pipeline('automatic-speech-recognition','Xenova/whisper-base',{dtype:'q8'});return 'wasm';}" +
         "onmessage=async e=>{try{" +
-        "if(e.data.tipo==='carregar'){tr=await pipeline('automatic-speech-recognition','Xenova/whisper-tiny',{dtype:'q8'});postMessage({tipo:'pronto'});}" +
-        "else if(e.data.tipo==='transcrever'){const out=await tr(e.data.audio,{language:'portuguese',task:'transcribe',num_beams:1,do_sample:false,temperature:0});postMessage({tipo:'texto',texto:(out.text||'').trim()});}" +
+        "if(e.data.tipo==='carregar'){const via=await carregar();try{await tr(new Float32Array(8000),{language:'portuguese',task:'transcribe'});}catch(_){}postMessage({tipo:'pronto',via:via});}" +
+        "else if(e.data.tipo==='transcrever'){const t0=Date.now();const out=await tr(e.data.audio,{language:'portuguese',task:'transcribe',num_beams:1,do_sample:false,temperature:0});postMessage({tipo:'texto',texto:(out.text||'').trim(),ms:Date.now()-t0});}" +
         "}catch(err){postMessage({tipo:'erro',mensagem:String(err&&err.message||err)});}};";
       whisper.worker = new Worker(URL.createObjectURL(new Blob([codigo], { type: 'text/javascript' })), { type: 'module' });
     } catch (e) { whisperFalhou(e); return; }
@@ -1254,11 +1366,11 @@
     whisper.worker.onmessage = function (e) {
       var d = e.data || {};
       if (d.tipo === 'pronto') {
-        whisper.pronto = true; clearTimeout(tempoLimite);
+        whisper.pronto = true; whisper.via = d.via || ''; clearTimeout(tempoLimite);
         estado.textContent = escutando ? rotuloOuvido() : 'aguardando ordens';
         processarFilaWhisper();
       } else if (d.tipo === 'texto') {
-        whisper.transcrevendo = false;
+        whisper.transcrevendo = false; clearTimeout(whisper.vigia);
         var dito = (d.texto || '').replace(/^["“”']+|["“”']+$/g, '').trim()
           .replace(/^(cosa|coza|cossa)\b/i, 'Kosa');
         bolhaMic.classList.remove('ouvindo-fala');
@@ -1268,16 +1380,41 @@
           transcreverGemini(reserva).then(entregarTranscricao)
             .catch(function () { estado.textContent = 'não entendi — fala de novo?'; });
         }
-        else if (dito && escutando && !falando && !ehEco(dito)) perguntar(dito);
+        else if (dito && escutando && !falando && !ehEco(dito)) { whisper.ultimoAudio = null; perguntar(dito); }
         else if (escutando && !falando) estado.textContent = rotuloOuvido();
         processarFilaWhisper();
       } else if (d.tipo === 'erro') {
-        whisper.transcrevendo = false;
+        // Erro transcrevendo NÃO pode travar o ouvido (bug do teste:
+        // depois do erro, bugou tudo). Frase vai pra reserva Gemini
+        // ou é avisada, e a fila segue.
+        var estavaTranscrevendo = whisper.transcrevendo;
+        whisper.transcrevendo = false; clearTimeout(whisper.vigia);
+        bolhaMic.classList.remove('ouvindo-fala');
         if (!whisper.pronto) whisperFalhou(new Error(d.mensagem));
-        else { estado.textContent = rotuloOuvido(); processarFilaWhisper(); }
+        else if (estavaTranscrevendo && chaveApi() && whisper.ultimoAudio) {
+          var res2 = whisper.ultimoAudio; whisper.ultimoAudio = null;
+          estado.textContent = 'local falhou — reserva Gemini…';
+          transcreverGemini(res2).then(entregarTranscricao)
+            .catch(function () { estado.textContent = 'não entendi — fala de novo?'; });
+          processarFilaWhisper();
+        } else { estado.textContent = rotuloOuvido(); processarFilaWhisper(); }
       }
     };
-    whisper.worker.onerror = function (e) { if (!whisper.pronto) whisperFalhou(e); };
+    whisper.worker.onerror = function (e) {
+      // Worker morreu: destrava a fila e recria (antes, se já estava
+      // pronto, transcrevendo ficava true pra sempre = ouvido morto).
+      var tinhaFrase = whisper.transcrevendo && whisper.ultimoAudio;
+      whisper.transcrevendo = false; clearTimeout(whisper.vigia);
+      whisper.pronto = false;
+      if (whisper.worker) { try { whisper.worker.terminate(); } catch (err) {} whisper.worker = null; }
+      bolhaMic.classList.remove('ouvindo-fala');
+      if (tinhaFrase && chaveApi()) {
+        var res3 = whisper.ultimoAudio; whisper.ultimoAudio = null;
+        transcreverGemini(res3).then(entregarTranscricao)
+          .catch(function () { estado.textContent = 'não entendi — fala de novo?'; });
+      }
+      if (escutando) { estado.textContent = 'ouvido local reiniciando…'; carregarWorkerWhisper(); }
+    };
     whisper.worker.postMessage({ tipo: 'carregar' });
   }
   function whisperFalhou(e) {
@@ -1310,7 +1447,7 @@
     whisper.trechos.push(new Float32Array(amostras));
     if (rms < Math.max(0.008, whisper.ruido * 2)) whisper.silencio += dur; else whisper.silencio = 0;
     var total = (Date.now() - whisper.inicio) / 1000;
-    if ((whisper.silencio > 0.55 && total > 0.4) || total > 15) {
+    if ((whisper.silencio > 0.65 && total > 0.4) || total > 15) {
       var audio = juntarEDiminuir(whisper.trechos, taxa);
       whisper.gravando = false; whisper.trechos = []; whisper.silencio = 0;
       if (audio.length > 6400) { // >0,4s a 16 kHz
@@ -1441,6 +1578,21 @@
     whisper.ultimoAudio = audio.slice(); // cópia p/ reserva Gemini se local vier vazio
     estado.textContent = 'ouvi você — transcrevendo (local)…';
     whisper.worker.postMessage({ tipo: 'transcrever', audio: audio }, [audio.buffer]);
+    clearTimeout(whisper.vigia);
+    whisper.vigia = setTimeout(function () {
+      if (!whisper.transcrevendo) return;
+      // Travou >25s: mata e recria o worker, frase vai pra reserva.
+      whisper.transcrevendo = false; whisper.pronto = false;
+      if (whisper.worker) { try { whisper.worker.terminate(); } catch (e) {} whisper.worker = null; }
+      bolhaMic.classList.remove('ouvindo-fala');
+      if (chaveApi() && whisper.ultimoAudio) {
+        var res4 = whisper.ultimoAudio; whisper.ultimoAudio = null;
+        estado.textContent = 'local demorou — reserva Gemini…';
+        transcreverGemini(res4).then(entregarTranscricao)
+          .catch(function () { estado.textContent = 'não entendi — fala de novo?'; });
+      } else estado.textContent = 'não entendi — fala de novo?';
+      if (escutando) carregarWorkerWhisper();
+    }, 25000);
   }
   function pararWhisper() {
     whisper.gravando = false; whisper.trechos = [];
@@ -1596,7 +1748,7 @@
       estado.textContent = 'microfone mutado';
       limparParcial();
       pararMedidor();
-      if (modoDesktop) { pararWhisper(); pararVosk(); }
+      if (modoDesktop) { pararWhisper(); pararVosk(); pararDeepgram(); }
       if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
       falaToken++;
       if (watchdog) { clearTimeout(watchdog); watchdog = null; }
