@@ -3,7 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#f6f6f3">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="KOSA">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="l192.png">
+<link rel="apple-touch-icon" href="l192.png">
 <title>KOSA — IA própria do Arthur</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -265,6 +273,48 @@
   .papel-lado b { color: var(--tinta); font-weight: 600; }
   body.oculto .papel *, body.oculto .ponto { animation-play-state: paused !important; }
   @media (max-width: 900px) { .papel-lado { display: none; } }
+
+  /* ===== Celular (v3.0): sem painéis laterais sobre o centro, toque
+     confortável, safe-area e formulário acima do teclado ===== */
+  @media (max-width: 700px) {
+    .palco { padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+    .canto-hora { top: calc(14px + env(safe-area-inset-top)); right: 16px; }
+    .canto-hora .hora { font-size: 18px; }
+    .canto-hora .data { font-size: 11px; }
+    .canto-status { top: calc(18px + env(safe-area-inset-top)); left: 16px;
+      max-width: 44vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .grade { grid-template-columns: 1fr; }
+    .lado { display: none; }
+    .palco-nome { top: 29%; width: 94vw; height: 76px; }
+    .nome { font-size: clamp(38px, 13vw, 56px); }
+    .saudacao { font-size: clamp(24px, 7.5vw, 34px); }
+    .estado { top: calc(29% + 52px); max-width: 94vw; overflow: hidden; text-overflow: ellipsis; }
+    .linha-resposta { top: calc(29% + 82px); width: calc(100vw - 40px); height: auto;
+      max-height: 96px; font-size: 17px; line-height: 24px;
+      white-space: normal; overflow: hidden; }
+    form { bottom: calc(92px + env(safe-area-inset-bottom) + var(--teclado, 0px));
+      width: calc(100vw - 32px); gap: 10px; align-items: center; }
+    form input { min-height: 48px; text-align: left; padding: 12px 4px; }
+    form button { min-height: 48px; padding: 12px 6px; }
+    .bolha-mic { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom));
+      width: 56px; height: 56px; }
+    .nivel-mic { right: 82px; bottom: calc(42px + env(safe-area-inset-bottom)); }
+    .botao-flutuar { display: none; }
+    .tres-pontos { right: 6px; top: calc(29% + 150px); padding: 14px; }
+    .versao { left: 16px; bottom: calc(30px + env(safe-area-inset-bottom)); }
+    .botao-chave { left: 58px; bottom: calc(16px + env(safe-area-inset-bottom));
+      padding: 14px 10px; opacity: .55; }
+    .painel-chave { left: 16px; right: 16px; width: auto;
+      bottom: calc(72px + env(safe-area-inset-bottom));
+      background: rgba(255,255,255,.94); backdrop-filter: blur(10px);
+      border: 1px solid var(--linha); border-radius: 16px; padding: 16px;
+      box-shadow: 0 18px 44px rgba(22,22,22,.16); }
+    .painel-chave input { min-height: 48px; font-size: 16px; }
+    .painel-chave button { padding: 14px 8px; }
+    .historico { padding: calc(40px + env(safe-area-inset-top)) 18px
+      calc(96px + env(safe-area-inset-bottom)); }
+    .atalhos button { min-height: 44px; padding: 10px 8px; }
+  }
 </style>
 </head>
 <body>
@@ -295,7 +345,7 @@
 
       <div class="linha-resposta" id="linha-resposta"></div>
       <form id="form">
-        <input id="inp" placeholder="Dá uma ordem, Kaleb..." autocomplete="off">
+        <input id="inp" placeholder="Dá uma ordem, Kaleb..." autocomplete="off" enterkeyhint="send" autocapitalize="sentences">
         <button type="submit">Enviar</button>
       </form>
     </section>
@@ -340,7 +390,7 @@
 <script>
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
-<div class="versao" id="versao">v2.9</div>
+<div class="versao" id="versao">v3.0</div>
 <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
 <div class="painel-chave" id="painel-chave">
   <label for="campo-chave">Chave da memória</label>
@@ -1179,6 +1229,27 @@
       if (e.key === 'Enter') document.getElementById('salvar-chave').click();
       if (e.key === 'Escape') painel.classList.remove('aberto');
     });
+  })();
+</script>
+
+<script>
+  // Celular (v3.0): mantém o campo acima do teclado virtual e registra o
+  // service worker (PWA instalável, sem prender versão velha).
+  (function () {
+    var vv = window.visualViewport;
+    function ajustarTeclado() {
+      if (!vv) return;
+      var escondido = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      document.documentElement.style.setProperty('--teclado',
+        (escondido > 80 ? escondido : 0) + 'px');
+    }
+    if (vv) { vv.addEventListener('resize', ajustarTeclado);
+              vv.addEventListener('scroll', ajustarTeclado); }
+    if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('service-worker.js').catch(function () {});
+      });
+    }
   })();
 </script>
 </body>
