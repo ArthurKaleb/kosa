@@ -272,5 +272,19 @@
   });
 
   // para o resto do app usar: Carinha.expressao('triste', 2000)
-  window.Carinha = { expressao: function(n, ms){ if (EXP[n] || n === 'piscadela') temporaria(n, ms || 1800); } };
+  window.Carinha = {
+    expressao: function(n, ms){ if (EXP[n] || n === 'piscadela') temporaria(n, ms || 1800); },
+    // animação especial pedida por voz/texto: giro, pulo, bocejo, abana
+    especial: function(tipo){
+      var svg = orbe.querySelector('svg'); if (!svg || !svg.animate) return;
+      var quadros = {
+        giro:   [{transform:'rotate(0deg)'},{transform:'rotate(360deg)'}],
+        pulo:   [{transform:'translateY(0) scale(1,1)'},{transform:'translateY(-34px) scale(.9,1.12)',offset:.45},{transform:'translateY(0) scale(1.14,.84)',offset:.78},{transform:'translateY(0) scale(1,1)'}],
+        bocejo: [{transform:'scale(1,1)'},{transform:'scale(.92,1.14)',offset:.5},{transform:'scale(1,1)'}],
+        abana:  [{transform:'rotate(0deg)'},{transform:'rotate(14deg)',offset:.25},{transform:'rotate(-14deg)',offset:.55},{transform:'rotate(8deg)',offset:.8},{transform:'rotate(0deg)'}]
+      }[tipo];
+      if (quadros) svg.animate(quadros, {duration: tipo==='bocejo'?1500:950, easing:'ease-in-out'});
+      ultimoToque = performance.now();
+    }
+  };
 })();

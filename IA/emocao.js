@@ -170,8 +170,63 @@
     return r;
   }
 
+  // ---- comando de cara (pedido do Arthur, 29/12/2026) ----
+  // "fica com raiva", "faz cara de triste", "dá um giro", "pula"...
+  // ela faz na hora e responde falando, sem gastar API.
+  var COMANDOS = [
+    // [termos, expressao, especial, respostas]
+    [['com raiva','brava','bravo','irritada','irritado','raiva'], 'bravo', null,
+      ['Grr. Pronto, tô brava. Satisfeito?', 'Hmph! Cara de brava, como você pediu.', 'Tá bom, tô com raiva. Não mexe comigo.']],
+    [['feliz','alegre','sorri','sorriso','contente'], 'feliz', null,
+      ['Hehe! Pronto, feliz!', 'Olha eu felizona!', 'Sorriso entregue, Kaleb.']],
+    [['triste','chorando','pra baixo','deprimida'], 'triste', null,
+      ['Tá bom... cara de triste.', 'Ai, que tristeza. Pronto, fiz.', 'Hmm... assim?']],
+    [['surpresa','surpreso','chocada','chocado','espantada'], 'surpreso', null,
+      ['Uau! Pronto, surpresa!', 'O quê?! Assim tá bom?', 'Eita! Fiz a cara.']],
+    [['curiosa','curioso','curiosidade'], 'curioso', null,
+      ['Hmm? O que foi? Tô curiosa.', 'Pronto, cara de curiosa. Conta mais.', 'Espiando... assim?']],
+    [['focada','focado','concentrada','concentrado','seria','serio'], 'focado', null,
+      ['Foco total. Pronto.', 'Cara de quem resolve. Feito.', 'Concentrada. Pode mandar.']],
+    [['pensando','pensa','pensativa'], 'pensando', null,
+      ['Hmm... deixa eu pensar.', 'Pensando, pensando... pronto.', 'Cara de pensadora ativada.']],
+    [['sono','dormir','dorme','dormindo','cansada'], 'sono', 'bocejo',
+      ['Bocejo... tá, cara de sono.', 'Hmm, soninho. Pronto.', 'Quase dormindo já.']],
+    [['acorda','acordada','desperta'], 'ouvindo', 'bocejo',
+      ['Ai, acordei! Oi, Kaleb.', 'Bocejo... pronto, acordada!', 'Tô acordada, tô acordada.']],
+    [['giro','gira','rodopia','pirueta'], 'feliz', 'giro',
+      ['Uhuu! Girou!', 'Olha a pirueta!', 'Girei! Ficou tonta, mas girei.']],
+    [['pula','pulo','pulinho','salta'], 'feliz', 'pulo',
+      ['Pulei!', 'Uepa! Pronto.', 'Pulinho entregue!']],
+    [['boceja','bocejo'], 'sono', 'bocejo',
+      ['Bocejo... pronto.', 'Ai, que sono que deu agora.']],
+    [['abana','balanca','danca','dancinha'], 'feliz', 'abana',
+      ['Abanei! Hehe.', 'Dancinha da KOSA!', 'Balança, balança... pronto.']],
+    [['pisca','piscadela'], 'piscadela', null,
+      ['Pisquei pra você.', 'Pronto, piscadela entregue.']],
+    [['normal','neutra','neutro'], 'neutro', null,
+      ['Pronto, cara normal.', 'Voltei ao normal.']]
+  ];
+  function comando(texto) {
+    var t = ' ' + normalizar(texto).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+    var pede = /\b(fica|fique|faz|faca|mostra|mostre|quero|manda|da um|da uma|deixa|poe|coloca)\b/.test(t)
+      || t.indexOf(' cara de ') >= 0
+      || /^ (gira|pula|boceja|abana|pisca|dorme|acorda|sorri|balanca|danca) /.test(t);
+    if (!pede) return null;
+    for (var i = 0; i < COMANDOS.length; i++) {
+      var c = COMANDOS[i];
+      for (var j = 0; j < c[0].length; j++) {
+        if (t.indexOf(' ' + c[0][j] + ' ') >= 0 || t.indexOf(' ' + c[0][j] + 's ') >= 0) {
+          var resp = c[3][Math.floor(Math.random() * c[3].length)];
+          return { expressao: c[1], especial: c[2], resposta: resp, duracao: 3200 };
+        }
+      }
+    }
+    return null;
+  }
+
   var api = {
     analisar: analisar,
+    comando: comando,
     mensagemUsuario: function (t) { return reagir(t, 'usuario'); },
     respostaKosa: function (t) { return reagir(t, 'kosa'); }
   };
