@@ -79,6 +79,27 @@
   @media (prefers-reduced-motion: reduce) {
     .saudacao, .troca .saudacao, .troca .nome { animation: none; }
     .nome { opacity: 1; } .saudacao { display: none; } }
+
+  /* Bolinha da KOSA (só navegador; nunca no exe/desktop/papel) */
+  .kosa-orbe { position: fixed; left: 50%; top: calc(41% - 148px); width: 112px; height: 112px;
+    transform: translate(-50%,-50%); z-index: 6; pointer-events: none;
+    animation: orbe-flutua 4.6s ease-in-out infinite; transition: opacity .55s ease, filter .55s ease; }
+  body.modo-historico .kosa-orbe { opacity: 0; filter: blur(6px); }
+  body.modo-papel .kosa-orbe, body.modo-desktop .kosa-orbe { display: none !important; }
+  @keyframes orbe-flutua { 0%,100%{ transform: translate(-50%,-50%) translateY(0) } 50%{ transform: translate(-50%,-50%) translateY(-7px) } }
+  .kosa-orbe svg { width: 100%; height: 100%; display: block; overflow: visible;
+    filter: drop-shadow(0 18px 22px rgba(0,0,0,.28)); }
+  .orbe-olhos { transition: transform .45s cubic-bezier(.22,.8,.3,1); }
+  .orbe-olho { fill: #fff; transition: all .28s ease; transform-origin: center; transform-box: fill-box; }
+  .orbe-feliz { fill: none; stroke: #fff; stroke-width: 11; stroke-linecap: round; opacity: 0; transition: opacity .25s ease; }
+  .kosa-orbe.feliz .orbe-olho { opacity: 0; }
+  .kosa-orbe.feliz .orbe-feliz { opacity: 1; }
+  .kosa-orbe.piscando .orbe-olho { transform: scaleY(.08); }
+  .kosa-orbe.ouvindo .orbe-olho { transform: scale(1.12,1.18); }
+  .kosa-orbe.falando { animation: orbe-fala .55s ease-in-out infinite alternate; }
+  @keyframes orbe-fala { from{ transform: translate(-50%,-50%) translateY(0) scale(1) } to{ transform: translate(-50%,-50%) translateY(-5px) scale(1.03) } }
+  @media (max-width: 720px) { .kosa-orbe { width: 84px; height: 84px; top: calc(29% - 104px); } }
+  @media (prefers-reduced-motion: reduce) { .kosa-orbe { animation: none; } }
   .estado { position: fixed; left: 50%; top: calc(41% + 72px); transform: translateX(-50%);
     font-size: 11px; letter-spacing: .3em; text-transform: uppercase; color: var(--suave);
     white-space: nowrap; z-index: 5; }
@@ -351,6 +372,22 @@
     </aside>
 
     <section class="centro">
+
+      <div class="kosa-orbe" id="kosa-orbe" aria-hidden="true">
+        <svg viewBox="0 0 200 200">
+          <defs><radialGradient id="orbe-grad" cx="35%" cy="28%" r="80%">
+            <stop offset="0%" stop-color="#4a4a52"/><stop offset="38%" stop-color="#17171c"/><stop offset="100%" stop-color="#000"/>
+          </radialGradient></defs>
+          <circle cx="100" cy="100" r="96" fill="url(#orbe-grad)"/>
+          <ellipse cx="66" cy="46" rx="34" ry="18" fill="#fff" opacity=".20" transform="rotate(-24 66 46)"/>
+          <g class="orbe-olhos" id="orbe-olhos">
+            <ellipse class="orbe-olho" cx="70" cy="104" rx="15" ry="24"/>
+            <ellipse class="orbe-olho" cx="130" cy="104" rx="15" ry="24"/>
+            <path class="orbe-feliz" d="M52 112 Q70 88 88 112"/>
+            <path class="orbe-feliz" d="M112 112 Q130 88 148 112"/>
+          </g>
+        </svg>
+      </div>
       <div class="palco-nome" id="palco-nome">
         <div class="saudacao" id="saudacao">Bom dia, Kaleb</div>
         <div class="nome">KOSA</div>
@@ -406,7 +443,7 @@
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v4.0</span>
+  <span class="versao" id="versao">v4.1</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -1723,6 +1760,59 @@
       });
     }
   })();
+</script>
+
+<script>
+(function(){
+  // Bolinha só no navegador: some no exe (?desktop=1) e no papel (?papel=1)
+  if (/[?&](desktop|papel)=1/.test(location.search)) {
+    document.body.classList.add('modo-desktop');
+    var o=document.getElementById('kosa-orbe'); if(o) o.remove();
+    return;
+  }
+  var orbe=document.getElementById('kosa-orbe'), olhos=document.getElementById('orbe-olhos'),
+      estado=document.getElementById('estado');
+  if(!orbe) return;
+  var olharX=0, olharY=0;
+  function aplicar(){
+    var t=(estado?estado.textContent:'').toLowerCase();
+    var falando=/falando/.test(t), ouvindo=/escutando|ouvindo/.test(t),
+        pensando=/processando|pensando|carregando|entendendo/.test(t);
+    orbe.classList.toggle('feliz', falando);
+    orbe.classList.toggle('falando', falando);
+    orbe.classList.toggle('ouvindo', ouvindo && !falando);
+    if(pensando){ olharX=10; olharY=-7; }
+    olhos.style.transform='translate('+olharX+'px,'+olharY+'px)';
+  }
+  setInterval(aplicar, 350); aplicar();
+  (function piscar(){
+    setTimeout(function(){
+      if(!orbe.classList.contains('feliz')){
+        orbe.classList.add('piscando');
+        setTimeout(function(){ orbe.classList.remove('piscando'); },150);
+      }
+      piscar();
+    }, 2200+Math.random()*2800);
+  })();
+  (function olhar(){
+    setTimeout(function(){
+      var t=(estado?estado.textContent:'').toLowerCase();
+      if(!/processando|pensando|carregando|falando/.test(t)){
+        olharX=Math.round((Math.random()*2-1)*11);
+        olharY=Math.round((Math.random()*2-1)*5);
+        aplicar();
+        setTimeout(function(){ olharX=0; olharY=0; aplicar(); }, 900+Math.random()*900);
+      }
+      olhar();
+    }, 2600+Math.random()*2600);
+  })();
+  // Feliz rapidinho ao clicar nela (desktop com mouse)
+  orbe.style.pointerEvents='auto'; orbe.style.cursor='pointer';
+  orbe.addEventListener('click', function(){
+    orbe.classList.add('feliz');
+    setTimeout(function(){ aplicar(); }, 1100);
+  });
+})();
 </script>
 </body>
 </html>
