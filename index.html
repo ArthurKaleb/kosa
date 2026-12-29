@@ -192,6 +192,26 @@
     font-variant-numeric: tabular-nums; user-select: none;
   }
 
+
+  .botao-chave { position: fixed; left: 86px; bottom: 20px; z-index: 30; background: transparent;
+    border: 0; cursor: pointer; color: var(--suave); opacity: .35; font: inherit; font-size: 11px;
+    letter-spacing: .22em; text-transform: uppercase; padding: 4px 2px; transition: opacity .2s, color .2s; }
+  .botao-chave:hover, .botao-chave:focus-visible { opacity: 1; color: var(--tinta); }
+  .botao-chave.ligada { opacity: .55; }
+  .painel-chave { position: fixed; left: 30px; bottom: 52px; z-index: 61; display: none;
+    flex-direction: column; gap: 10px; width: min(320px, calc(100vw - 60px)); }
+  .painel-chave.aberto { display: flex; }
+  .painel-chave label { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--suave); }
+  .painel-chave input { background: transparent; border: 0; border-bottom: 1px solid rgba(22,22,22,.35);
+    font: inherit; font-size: 15px; color: var(--tinta); padding: 6px 2px; outline: none; }
+  .painel-chave input:focus { border-bottom-color: var(--tinta); }
+  .painel-chave .acoes { display: flex; gap: 22px; }
+  .painel-chave button { background: transparent; border: 0; cursor: pointer; font: inherit;
+    font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--suave); padding: 4px 2px; }
+  .painel-chave button:hover { color: var(--tinta); }
+  .painel-chave .aviso { font-size: 13px; color: var(--suave); min-height: 18px; }
+  body.modo-papel .botao-chave, body.modo-papel .painel-chave { display: none !important; }
+
   /* ===== Modo papel de parede (Lively): ?papel=1 ===== */
   .papel { display: none; }
   body.modo-papel .palco, body.modo-papel .versao, body.modo-papel .botao-flutuar,
@@ -309,7 +329,18 @@
 <script>
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
-<div class="versao" id="versao">v2.7</div>
+<div class="versao" id="versao">v2.8</div>
+<button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
+<div class="painel-chave" id="painel-chave">
+  <label for="campo-chave">Chave da memória</label>
+  <input id="campo-chave" type="password" autocomplete="off" placeholder="cola a chave aqui">
+  <div class="acoes">
+    <button id="salvar-chave" type="button">Salvar</button>
+    <button id="apagar-chave" type="button">Apagar</button>
+    <button id="fechar-chave" type="button">Fechar</button>
+  </div>
+  <div class="aviso" id="aviso-chave"></div>
+</div>
 <button class="botao-flutuar" id="botao-flutuar" title="Bolinha flutuante sobre outras janelas">flutuar</button>
 <button class="bolha-mic mutado" id="bolha-mic" aria-label="Microfone da KOSA" title="Clique para a KOSA escutar; clique de novo para mutar">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -983,6 +1014,41 @@
     inp.value = '';
     perguntar(text);
   });
+
+  // Chave da memória no site (botão discreto no canto inferior esquerdo)
+  (function () {
+    var botao = document.getElementById('botao-chave');
+    var painel = document.getElementById('painel-chave');
+    var campo = document.getElementById('campo-chave');
+    var aviso = document.getElementById('aviso-chave');
+    function api() { return window.JarvisSistema && JarvisSistema.chaveMemoria; }
+    function marcar() { if (api() && api().tem()) botao.classList.add('ligada'); else botao.classList.remove('ligada'); }
+    marcar();
+    botao.addEventListener('click', function () {
+      painel.classList.toggle('aberto');
+      aviso.textContent = (api() && api().tem()) ? 'chave guardada neste aparelho' : '';
+      if (painel.classList.contains('aberto')) campo.focus();
+    });
+    document.getElementById('fechar-chave').addEventListener('click', function () {
+      painel.classList.remove('aberto'); campo.value = '';
+    });
+    document.getElementById('apagar-chave').addEventListener('click', function () {
+      if (api()) api().apagar();
+      campo.value = ''; aviso.textContent = 'chave apagada deste aparelho'; marcar();
+    });
+    document.getElementById('salvar-chave').addEventListener('click', function () {
+      if (!api()) { aviso.textContent = 'ainda carregando, tenta de novo'; return; }
+      aviso.textContent = 'testando a chave…';
+      api().salvar(campo.value).then(function (r) {
+        if (r.ok) { aviso.textContent = 'chave guardada ✓ memória ligada'; campo.value = ''; marcar(); }
+        else aviso.textContent = r.erro || 'não deu certo';
+      });
+    });
+    campo.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') document.getElementById('salvar-chave').click();
+      if (e.key === 'Escape') painel.classList.remove('aberto');
+    });
+  })();
 </script>
 </body>
 </html>

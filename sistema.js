@@ -408,6 +408,72 @@
     return {fatos:fatos,resumos:resumos};
   }
 
+
+  // -- memória persistente: chave no site (decisão do Arthur) ----------
+  // Chave colada no botão discreto do site, guardada no localStorage
+  // deste aparelho; o site lê/grava o memoria.md via GitHub Contents
+  // API. Preferência clara: chave do site primeiro; a ponte nativa do
+  // programa é só reserva quando não há chave no site.
+  var CHAVE_API = 'kosa-memoria-chave';
+  var API_MEMORIA = 'https://api.github.com/repos/ArthurKaleb/memoria_kosa/contents/memoria.md';
+  var API_REPO = 'https://api.github.com/repos/ArthurKaleb/memoria_kosa';
+  function chaveSite(loja) {
+    try { return (loja && loja.getItem(CHAVE_API)) || ''; } catch (e) { return ''; }
+  }
+  function b64codificar(texto) {
+    var bytes = new TextEncoder().encode(texto), bin = '';
+    bytes.forEach(function (b) { bin += String.fromCharCode(b); });
+    return btoa(bin);
+  }
+  function b64decodificar(b64) {
+    var bin = atob(String(b64 || '').replace(/\s/g, ''));
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+  function cabecalhos(chave) {
+    return { 'Authorization': 'Bearer ' + chave, 'Accept': 'application/vnd.github+json',
+             'X-GitHub-Api-Version': '2022-11-28' };
+  }
+  function ponteGitHub(chave) {
+    var shaAtual = null;
+    function buscar() {
+      return fetch(API_MEMORIA, { headers: cabecalhos(chave) }).then(function (r) {
+        if (!r.ok) throw new Error('github ' + r.status);
+        return r.json();
+      }).then(function (j) { shaAtual = j.sha; return b64decodificar(j.content); });
+    }
+    function gravar(texto, tentou) {
+      var corpo = { message: 'memória da KOSA', content: b64codificar(texto) };
+      if (shaAtual) corpo.sha = shaAtual;
+      return fetch(API_MEMORIA, { method: 'PUT', headers: cabecalhos(chave),
+        body: JSON.stringify(corpo) }).then(function (r) {
+        if ((r.status === 409 || r.status === 422) && !tentou)
+          return buscar().then(function () { return gravar(texto, true); });
+        if (!r.ok) throw new Error('github ' + r.status);
+        return r.json();
+      }).then(function (j) {
+        if (j && j.content && j.content.sha) shaAtual = j.content.sha;
+        return true;
+      });
+    }
+    return { ler: buscar, salvar: function (t) { return gravar(t, false); } };
+  }
+  function testarChave(chave) {
+    chave = String(chave || '').trim();
+    if (!chave) return Promise.resolve({ ok: false, erro: 'cola a chave primeiro' });
+    return fetch(API_REPO, { headers: cabecalhos(chave) }).then(function (r) {
+      if (r.status === 401 || r.status === 403) return { ok: false, erro: 'chave inválida ou vencida' };
+      if (r.status === 404) return { ok: false, erro: 'essa chave não enxerga o memoria_kosa' };
+      if (!r.ok) return { ok: false, erro: 'o GitHub respondeu ' + r.status };
+      return r.json().then(function (j) {
+        if (!j.permissions || !j.permissions.push)
+          return { ok: false, erro: 'a chave lê, mas não tem permissão de escrita' };
+        return { ok: true };
+      });
+    }).catch(function () { return { ok: false, erro: 'sem internet pra testar a chave' }; });
+  }
+
   function Sessao(opcoes) {
     opcoes = opcoes || {};
     this.persistir = !!opcoes.persistir;
@@ -429,8 +495,15 @@
     this.confirmarApagarTudo = false;
     this.resumosRemotos = '';
     this.memoriaRemota = 'sem ponte';
-    this.ponte = (this.persistir && typeof window !== 'undefined' &&
-                  window.kosaMemoria) ? window.kosaMemoria : null;
+    this.ponte = null;
+    this.fonteMemoria = 'local';
+    if (this.persistir) {
+      var chave = chaveSite(this.loja);
+      if (chave) { this.ponte = ponteGitHub(chave); this.fonteMemoria = 'site'; }
+      else if (typeof window !== 'undefined' && window.kosaMemoria) {
+        this.ponte = window.kosaMemoria; this.fonteMemoria = 'programa';
+      }
+    }
     if (this.ponte) this.carregarMemoriaRemota();
   }
   Sessao.prototype.carregarMemoriaRemota = function () {
@@ -1183,6 +1256,36 @@
     preverEnsemble: preverEnsemble,
     sessaoPrincipal: sessaoPrincipal,
     memoriaStatus: function () { return sessaoPrincipal.memoriaRemota; },
+    memoriaFonte: function () { return sessaoPrincipal.fonteMemoria; },
+    chaveMemoria: {
+      tem: function () { return !!chaveSite(armazenamento()); },
+      testar: testarChave,
+      salvar: function (chave) {
+        chave = String(chave || '').trim();
+        return testarChave(chave).then(function (r) {
+          if (!r.ok) return r;
+          var loja = armazenamento();
+          if (!loja) return { ok: false, erro: 'este navegador não guarda a chave' };
+          loja.setItem(CHAVE_API, chave);
+          sessaoPrincipal.ponte = ponteGitHub(chave);
+          sessaoPrincipal.fonteMemoria = 'site';
+          return sessaoPrincipal.carregarMemoriaRemota().then(function (ok) {
+            return ok ? { ok: true } : { ok: false, erro: 'chave guardada, mas não consegui ler a memória agora' };
+          });
+        });
+      },
+      apagar: function () {
+        var loja = armazenamento();
+        if (loja) loja.removeItem(CHAVE_API);
+        if (sessaoPrincipal.fonteMemoria === 'site') {
+          sessaoPrincipal.ponte = (typeof window !== 'undefined' && window.kosaMemoria) || null;
+          sessaoPrincipal.fonteMemoria = sessaoPrincipal.ponte ? 'programa' : 'local';
+          sessaoPrincipal.memoriaRemota = sessaoPrincipal.ponte ? 'carregando' : 'sem ponte';
+          if (sessaoPrincipal.ponte) sessaoPrincipal.carregarMemoriaRemota();
+        }
+        return true;
+      }
+    },
     conhecimento: conhecimentoGlobal
   };
 
