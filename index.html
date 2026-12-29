@@ -411,7 +411,7 @@
   if (/[?&]desktop=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v5.1</span>
+  <span class="versao" id="versao">v5.2</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -1205,27 +1205,22 @@
   var whisper = { worker: null, pronto: false, carregando: false, falhou: false,
     ctx: null, stream: null, no: null, fila: [], transcrevendo: false,
     gravando: false, trechos: [], pre: [], silencio: 0, ruido: 0.004, inicio: 0,
-    geminiFalhou: false, geminiFalhas: 0 };
-  function rotuloOuvido() {
-    return (chaveApi() && !whisper.geminiFalhou)
-      ? 'escutando (Google/Gemini)'
-      : 'escutando (Whisper local — reserva)';
+    geminiFalhou: false, geminiFalhas: 0, ultimoAudio: null };
+  function rotuloOuvido() { // local primeiro (Arthur 29/12): Gemini só reserva
+    return whisper.pronto ? 'escutando (local rápido)'
+      : 'carregando ouvido local (1ª vez baixa ~40 MB)…';
   }
   function ligarWhisper() {
     if (whisper.falhou) { ligarVosk(); return; }
     if (whisper.ctx) {
       if (whisper.ctx.state === 'suspended') whisper.ctx.resume().catch(function () {});
-      estado.textContent = (chaveApi() && !whisper.geminiFalhou)
-        ? 'escutando (Google/Gemini)'
-        : whisper.pronto ? 'escutando (Whisper local — reserva)' : 'carregando ouvido reserva…';
+      estado.textContent = rotuloOuvido();
       return;
     }
     if (whisper.carregando) return;
     whisper.carregando = true;
-    estado.textContent = chaveApi()
-      ? 'escutando (Google/Gemini)'
-      : 'sem chave Gemini — ouvido reserva Whisper local (1ª vez baixa ~80 MB)…';
-    setTimeout(carregarWorkerWhisper, 4000); // reserva pré-carregada em 2º plano
+    estado.textContent = rotuloOuvido();
+    carregarWorkerWhisper(); // ouvido local principal: carrega já
     navigator.mediaDevices.getUserMedia({ audio: {
       echoCancellation: true, noiseSuppression: false,
       autoGainControl: true, channelCount: 1 } })
@@ -1248,8 +1243,8 @@
       var codigo = "import { pipeline } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5/+esm';" +
         "let tr=null;" +
         "onmessage=async e=>{try{" +
-        "if(e.data.tipo==='carregar'){tr=await pipeline('automatic-speech-recognition','Xenova/whisper-base',{dtype:'q8'});postMessage({tipo:'pronto'});}" +
-        "else if(e.data.tipo==='transcrever'){const out=await tr(e.data.audio,{language:'portuguese',task:'transcribe'});postMessage({tipo:'texto',texto:(out.text||'').trim()});}" +
+        "if(e.data.tipo==='carregar'){tr=await pipeline('automatic-speech-recognition','Xenova/whisper-tiny',{dtype:'q8'});postMessage({tipo:'pronto'});}" +
+        "else if(e.data.tipo==='transcrever'){const out=await tr(e.data.audio,{language:'portuguese',task:'transcribe',num_beams:1,do_sample:false,temperature:0});postMessage({tipo:'texto',texto:(out.text||'').trim()});}" +
         "}catch(err){postMessage({tipo:'erro',mensagem:String(err&&err.message||err)});}};";
       whisper.worker = new Worker(URL.createObjectURL(new Blob([codigo], { type: 'text/javascript' })), { type: 'module' });
     } catch (e) { whisperFalhou(e); return; }
@@ -1267,7 +1262,13 @@
         var dito = (d.texto || '').replace(/^["“”']+|["“”']+$/g, '').trim()
           .replace(/^(cosa|coza|cossa)\b/i, 'Kosa');
         bolhaMic.classList.remove('ouvindo-fala');
-        if (dito && escutando && !falando && !ehEco(dito)) perguntar(dito);
+        if (!dito && chaveApi() && whisper.ultimoAudio) {
+          var reserva = whisper.ultimoAudio; whisper.ultimoAudio = null;
+          estado.textContent = 'local não entendeu — reserva Gemini…';
+          transcreverGemini(reserva).then(entregarTranscricao)
+            .catch(function () { estado.textContent = 'não entendi — fala de novo?'; });
+        }
+        else if (dito && escutando && !falando && !ehEco(dito)) perguntar(dito);
         else if (escutando && !falando) estado.textContent = rotuloOuvido();
         processarFilaWhisper();
       } else if (d.tipo === 'erro') {
@@ -1412,10 +1413,10 @@
   }
   function processarFilaWhisper() {
     if (whisper.transcrevendo || !whisper.fila.length) return;
-    if (chaveApi() && !whisper.geminiFalhou) {
+    if (whisper.falhou && chaveApi() && !whisper.geminiFalhou) {
       whisper.transcrevendo = true;
       var audioG = whisper.fila.shift();
-      estado.textContent = 'entendendo (Google/Gemini)…';
+      estado.textContent = 'entendendo (reserva Gemini)…';
       transcreverGemini(audioG).then(function (t) {
         whisper.transcrevendo = false; whisper.geminiFalhas = 0;
         entregarTranscricao(t);
@@ -1427,7 +1428,7 @@
           whisper.geminiFalhou = true;
           setTimeout(function () { whisper.geminiFalhou = false; whisper.geminiFalhas = 0; }, 60000);
         }
-        estado.textContent = 'Gemini demorou/falhou — transcrevendo no ouvido reserva…';
+        estado.textContent = 'reserva Gemini falhou — tentando de novo…';
         whisper.fila.unshift(audioG); // mesma frase vai pra reserva
         carregarWorkerWhisper();
         processarFilaWhisper();
@@ -1437,6 +1438,8 @@
     if (!whisper.pronto) { carregarWorkerWhisper(); return; }
     whisper.transcrevendo = true;
     var audio = whisper.fila.shift();
+    whisper.ultimoAudio = audio.slice(); // cópia p/ reserva Gemini se local vier vazio
+    estado.textContent = 'ouvi você — transcrevendo (local)…';
     whisper.worker.postMessage({ tipo: 'transcrever', audio: audio }, [audio.buffer]);
   }
   function pararWhisper() {
