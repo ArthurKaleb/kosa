@@ -15,6 +15,7 @@
 <title>KOSA — IA própria do Arthur</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
   * { box-sizing: border-box; }
@@ -405,7 +406,7 @@
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v3.9</span>
+  <span class="versao" id="versao">v4.0</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -1048,19 +1049,47 @@
   document.addEventListener('pointerdown', function () { carregarFaber(); }, { once: true });
   document.addEventListener('keydown', function () { carregarFaber(); }, { once: true });
   if (modoDesktop) carregarFaber(); // pre-carrega: papel offscreen nao recebe clique/tecla
+  // v4.0 latencia: pre-carrega a Faber assim que a pagina fica ociosa,
+  // sem esperar clique/tecla (modelo ~95 MB baixa 1x e fica em cache).
+  if (window.requestIdleCallback) requestIdleCallback(function () { carregarFaber(); }, { timeout: 2500 });
+  else setTimeout(carregarFaber, 1200);
 
-  function falarFaber(texto, token) {
+  var faberCache = new Map(); // v4.0: trecho repetido nao regenera
+  function dividirFala(texto) {
+    // Pedaços menores = começa a falar antes: 1o trecho curto (~45),
+    // depois cláusulas de até ~80 caracteres (vírgula/ponto e vírgula).
     var frases = (String(texto).match(/[^.!?…]+[.!?…]*/g) || [texto])
       .map(function (f) { return f.trim(); }).filter(Boolean);
+    var trechos = [];
+    frases.forEach(function (frase) {
+      var resto = frase;
+      while (resto.length > (trechos.length === 0 ? 45 : 80)) {
+        var limite = trechos.length === 0 ? 45 : 80;
+        var corte = Math.max(resto.lastIndexOf(', ', limite), resto.lastIndexOf('; ', limite), resto.lastIndexOf(' ', limite));
+        if (corte < 18) corte = limite;
+        trechos.push(resto.slice(0, corte + 1).trim());
+        resto = resto.slice(corte + 1).trim();
+      }
+      if (resto) trechos.push(resto);
+    });
+    return trechos;
+  }
+  function falarFaber(texto, token) {
+    var frases = dividirFala(texto);
     var indice = 0;
     var proximaGeracao = null;
     function gerar(frase) {
+      if (faberCache.has(frase)) return Promise.resolve(faberCache.get(frase));
       var promessa = Promise.race([
         faberSessao.predict(frase),
         new Promise(function (_, reject) {
-          setTimeout(function () { reject(new Error('tempo esgotado')); }, 15000);
+          setTimeout(function () { reject(new Error('tempo esgotado')); }, 8000);
         })
-      ]);
+      ]).then(function (wav) {
+        if (faberCache.size >= 40) faberCache.delete(faberCache.keys().next().value);
+        faberCache.set(frase, wav);
+        return wav;
+      });
       promessa.catch(function () {}); // evita rejeição solta se ninguém esperar
       return promessa;
     }
