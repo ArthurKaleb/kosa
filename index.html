@@ -81,7 +81,7 @@
     .nome { opacity: 1; } .saudacao { display: none; } }
 
   /* Bolinha da KOSA (só navegador; nunca no exe/desktop/papel) */
-  .kosa-orbe { position: fixed; left: 50%; top: calc(41% - 148px); width: 112px; height: 112px;
+  .kosa-orbe { position: fixed; left: 50%; top: calc(41% - 162px); width: 132px; height: 132px;
     transform: translate(-50%,-50%); z-index: 6; pointer-events: none;
     animation: orbe-flutua 4.6s ease-in-out infinite; transition: opacity .55s ease, filter .55s ease; }
   body.modo-historico .kosa-orbe { opacity: 0; filter: blur(6px); }
@@ -98,7 +98,7 @@
   .kosa-orbe.ouvindo .orbe-olho { transform: scale(1.12,1.18); }
   .kosa-orbe.falando { animation: orbe-fala .55s ease-in-out infinite alternate; }
   @keyframes orbe-fala { from{ transform: translate(-50%,-50%) translateY(0) scale(1) } to{ transform: translate(-50%,-50%) translateY(-5px) scale(1.03) } }
-  @media (max-width: 720px) { .kosa-orbe { width: 84px; height: 84px; top: calc(29% - 104px); } }
+  @media (max-width: 720px) { .kosa-orbe { width: 98px; height: 98px; top: calc(29% - 112px); } }
   @media (prefers-reduced-motion: reduce) { .kosa-orbe { animation: none; } }
   .estado { position: fixed; left: 50%; top: calc(41% + 72px); transform: translateX(-50%);
     font-size: 11px; letter-spacing: .3em; text-transform: uppercase; color: var(--suave);
@@ -377,10 +377,10 @@
         <svg viewBox="0 0 200 200">
           <circle cx="100" cy="100" r="98" fill="#050505"/>
           <g class="orbe-olhos" id="orbe-olhos">
-            <rect class="orbe-olho" x="42" y="76" width="49" height="70" rx="18" ry="22"/>
-            <rect class="orbe-olho" x="109" y="76" width="49" height="70" rx="18" ry="22"/>
-            <path class="orbe-feliz" d="M42 146 L42 118 Q42 82 66.5 82 Q91 82 91 118 L91 146 Z"/>
-            <path class="orbe-feliz" d="M109 146 L109 118 Q109 82 133.5 82 Q158 82 158 118 L158 146 Z"/>
+            <rect class="orbe-olho" x="40" y="64" width="48" height="72" rx="20" ry="25"/>
+            <rect class="orbe-olho" x="112" y="64" width="48" height="72" rx="20" ry="25"/>
+            <path class="orbe-feliz" d="M40 136 L40 106 Q40 64 64 64 Q88 64 88 106 L88 136 Z"/>
+            <path class="orbe-feliz" d="M112 136 L112 106 Q112 64 136 64 Q160 64 160 106 L160 136 Z"/>
           </g>
         </svg>
       </div>
@@ -439,7 +439,7 @@
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v4.3</span>
+  <span class="versao" id="versao">v4.4</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
