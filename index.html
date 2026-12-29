@@ -405,13 +405,17 @@
 <script>
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
-<div class="versao" id="versao">v3.4</div>
+<div class="versao" id="versao">v3.5</div>
 <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
 <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
 <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
 <div class="painel-chave painel-api" id="painel-api">
-  <label for="campo-api">Chave da API (Gemini, grátis)</label>
-  <input id="campo-api" type="password" autocomplete="off" placeholder="cola a chave aqui">
+  <label for="campo-api">1 · Gemini (grátis)</label>
+  <input id="campo-api" type="password" autocomplete="off" placeholder="cola a chave do Gemini">
+  <label for="campo-groq">2 · Groq (grátis, reserva)</label>
+  <input id="campo-groq" type="password" autocomplete="off" placeholder="cola a chave do Groq">
+  <label for="campo-openrouter">3 · OpenRouter (grátis, reserva)</label>
+  <input id="campo-openrouter" type="password" autocomplete="off" placeholder="cola a chave do OpenRouter">
   <div class="acoes">
     <button id="salvar-api" type="button">Salvar</button>
     <button id="apagar-api" type="button">Apagar</button>
@@ -571,11 +575,14 @@
     if (historicoConversa.length > 20) historicoConversa = historicoConversa.slice(-20);
   }
   function chaveApi() { try { return localStorage.getItem('kosa-api-chave') || ''; } catch (e) { return ''; } }
+  function chaveGroq() { try { return localStorage.getItem('kosa-groq-chave') || ''; } catch (e) { return ''; } }
+  function chaveOpenRouter() { try { return localStorage.getItem('kosa-openrouter-chave') || ''; } catch (e) { return ''; } }
+  function algumaChaveApi() { return !!(chaveApi() || chaveGroq() || chaveOpenRouter()); }
   function marcarModelo() {
     var b = document.getElementById('botao-modelo');
     if (b) b.textContent = 'modelo: ' + (modoModelo === 'api' ? 'api' : 'nosso');
     var a = document.getElementById('botao-api');
-    if (a) a.classList.toggle('ligada', !!chaveApi());
+    if (a) a.classList.toggle('ligada', algumaChaveApi());
   }
   function sistemaPrompt() {
     // Sem memória pessoal: Arthur aprovou Gemini sem mandar a memória (29/12/2026).
@@ -589,9 +596,15 @@
       'Sua resposta aparece numa linha e é falada em voz alta: seja breve (1 a 3 frases). ' +
       'Mantenha o assunto e o contexto das mensagens anteriores desta conversa.';
   }
-  function perguntarApi(text) {
+  function mensagensApi(text) {
+    return [{ role: 'system', content: sistemaPrompt() }]
+      .concat(historicoConversa.slice(-10).map(function (m) {
+        return { role: m.papel === 'usuario' ? 'user' : 'assistant', content: m.texto };
+      })).concat([{ role: 'user', content: text }]);
+  }
+  function apiGemini(text) {
     var chave = chaveApi();
-    if (!chave) return Promise.reject(new Error('sem-chave'));
+    if (!chave) return Promise.reject(new Error('sem-chave-gemini'));
     var contents = historicoConversa.slice(-10).map(function (m) {
       return { role: m.papel === 'usuario' ? 'user' : 'model', parts: [{ text: m.texto }] };
     }).concat([{ role: 'user', parts: [{ text: text }] }]);
@@ -608,16 +621,60 @@
       }).then(function (r) {
         if (!r.ok) {
           if (r.status === 404 && i + 1 < modelos.length) return tentar(i + 1);
-          throw new Error('api-' + r.status);
+          throw new Error('Gemini ' + r.status);
         }
         return r.json();
       }).then(function (j) {
         var t = j && j.candidates && j.candidates[0] && j.candidates[0].content &&
           j.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('').trim();
-        if (!t) throw new Error('api-vazia');
+        if (!t) throw new Error('Gemini vazio');
+        return t;
+      });
+    }
+    return tentar(0);
+  }
+  function apiCompativel(text, url, chave, modelo, nome) {
+    if (!chave) return Promise.reject(new Error('sem-chave-' + nome));
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + chave },
+      body: JSON.stringify({ model: modelo, messages: mensagensApi(text), temperature: 0.7, max_tokens: 300 })
+    }).then(function (r) {
+      if (!r.ok) throw new Error(nome + ' ' + r.status);
+      return r.json();
+    }).then(function (j) {
+      var t = j && j.choices && j.choices[0] && j.choices[0].message &&
+        String(j.choices[0].message.content || '').trim();
+      if (!t) throw new Error(nome + ' vazio');
+      return t;
+    });
+  }
+  // Cascata: Gemini -> Groq -> OpenRouter. Só tenta quem tem chave colada.
+  // Limite/erro numa, passa pra próxima sozinha. Sem memória pessoal em nenhuma.
+  function perguntarApi(text) {
+    var cadeia = [
+      { nome: 'Gemini', tem: !!chaveApi(), chamar: function () { return apiGemini(text); } },
+      { nome: 'Groq', tem: !!chaveGroq(), chamar: function () {
+          return apiCompativel(text, 'https://api.groq.com/openai/v1/chat/completions',
+            chaveGroq(), 'openai/gpt-oss-120b', 'Groq'); } },
+      { nome: 'OpenRouter', tem: !!chaveOpenRouter(), chamar: function () {
+          return apiCompativel(text, 'https://openrouter.ai/api/v1/chat/completions',
+            chaveOpenRouter(), 'openrouter/free', 'OpenRouter'); } }
+    ].filter(function (x) { return x.tem; });
+    if (!cadeia.length) return Promise.reject(new Error('sem-chave'));
+    var erros = [];
+    function tentar(i) {
+      return cadeia[i].chamar().then(function (t) {
         registrarConversa('usuario', text);
         registrarConversa('kosa', t);
-        return t;
+        return { texto: t, via: cadeia[i].nome, tentou: erros };
+      }).catch(function (e) {
+        erros.push(e.message);
+        if (i + 1 < cadeia.length) {
+          estado.textContent = cadeia[i].nome + ' falhou/limitou — tentando ' + cadeia[i + 1].nome + '…';
+          return tentar(i + 1);
+        }
+        throw new Error(erros.join(' · '));
       });
     }
     return tentar(0);
@@ -655,8 +712,9 @@
       }).then(feito, feito);
       return;
     }
-    perguntarApi(text).then(function (t) {
-      responder(t, 'modelo: api (Gemini)');
+    perguntarApi(text).then(function (r) {
+      responder(r.texto, 'modelo: api (' + r.via + ')' +
+        (r.tentou.length ? ' · antes falhou: ' + r.tentou.join(', ') : ''));
     }).catch(function (e) {
       var aviso = e.message === 'sem-chave'
         ? 'sem chave de API — clica em "api" embaixo e cola a chave grátis do Gemini; por enquanto respondo no modo antigo'
@@ -681,41 +739,66 @@
         estado.textContent = 'aguardando ordens';
       });
     } else {
-      responder(chaveApi() ? 'Voltei pra API, Kaleb.' : 'Voltei pra API — mas falta colar a chave no botão "api" embaixo.',
+      responder(algumaChaveApi() ? 'Voltei pra API, Kaleb.' : 'Voltei pra API — mas falta colar a chave no botão "api" embaixo.',
         'modelo: api');
     }
   });
   (function () {
     var painel = document.getElementById('painel-api');
-    var campo = document.getElementById('campo-api');
     var aviso = document.getElementById('aviso-api');
+    var campos = [
+      { el: document.getElementById('campo-api'), chave: 'kosa-api-chave', nome: 'Gemini' },
+      { el: document.getElementById('campo-groq'), chave: 'kosa-groq-chave', nome: 'Groq' },
+      { el: document.getElementById('campo-openrouter'), chave: 'kosa-openrouter-chave', nome: 'OpenRouter' }
+    ];
+    function guardadas() {
+      return campos.filter(function (c) {
+        try { return !!localStorage.getItem(c.chave); } catch (e) { return false; }
+      }).map(function (c) { return c.nome; });
+    }
     document.getElementById('botao-api').addEventListener('click', function () {
       painel.classList.toggle('aberto');
-      aviso.textContent = chaveApi() ? 'chave guardada neste aparelho' : 'grátis em aistudio.google.com/apikey';
-      if (painel.classList.contains('aberto')) campo.focus();
+      var g = guardadas();
+      aviso.textContent = g.length
+        ? 'cascata ligada: ' + g.join(' → ') + ' (nesta ordem)'
+        : 'cola pelo menos uma: Gemini, Groq ou OpenRouter';
+      if (painel.classList.contains('aberto')) campos[0].el.focus();
     });
     document.getElementById('fechar-api').addEventListener('click', function () {
-      painel.classList.remove('aberto'); campo.value = '';
+      painel.classList.remove('aberto');
+      campos.forEach(function (c) { c.el.value = ''; });
     });
     document.getElementById('apagar-api').addEventListener('click', function () {
-      try { localStorage.removeItem('kosa-api-chave'); } catch (e) {}
-      campo.value = ''; aviso.textContent = 'chave apagada deste aparelho'; marcarModelo();
+      campos.forEach(function (c) {
+        try { localStorage.removeItem(c.chave); } catch (e) {}
+        c.el.value = '';
+      });
+      aviso.textContent = 'todas as chaves apagadas deste aparelho'; marcarModelo();
     });
     document.getElementById('salvar-api').addEventListener('click', function () {
-      var v = campo.value.trim();
-      if (!v) { aviso.textContent = 'cola a chave primeiro'; return; }
-      try { localStorage.setItem('kosa-api-chave', v); } catch (e) {}
-      campo.value = ''; aviso.textContent = 'testando…'; marcarModelo();
-      perguntarApi('responde só: ok').then(function () {
-        aviso.textContent = 'chave guardada ✓ API ligada';
+      var novas = [];
+      campos.forEach(function (c) {
+        var v = c.el.value.trim();
+        if (v) {
+          try { localStorage.setItem(c.chave, v); } catch (e) {}
+          novas.push(c.nome);
+        }
+        c.el.value = '';
+      });
+      if (!novas.length && !guardadas().length) { aviso.textContent = 'cola pelo menos uma chave'; return; }
+      aviso.textContent = 'testando a cascata…'; marcarModelo();
+      perguntarApi('responde só: ok').then(function (r) {
+        aviso.textContent = 'cascata ligada ✓ respondeu via ' + r.via + ' (' + guardadas().join(' → ') + ')';
         historicoConversa = historicoConversa.slice(0, -2);
       }).catch(function (e) {
-        aviso.textContent = 'guardada, mas o teste falhou (' + e.message + ') — confere a chave';
+        aviso.textContent = 'guardada(s), mas o teste falhou (' + e.message + ') — confere as chaves';
       });
     });
-    campo.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') document.getElementById('salvar-api').click();
-      if (e.key === 'Escape') painel.classList.remove('aberto');
+    campos.forEach(function (c) {
+      c.el.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') document.getElementById('salvar-api').click();
+        if (e.key === 'Escape') painel.classList.remove('aberto');
+      });
     });
     marcarModelo();
   })();
