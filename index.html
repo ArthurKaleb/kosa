@@ -411,7 +411,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v5.6</span>
+  <span class="versao" id="versao">v5.7</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -419,8 +419,6 @@
 <div class="painel-chave painel-api" id="painel-api">
   <label for="campo-api">Gemini (grátis)</label>
   <input id="campo-api" type="password" autocomplete="off" placeholder="cola a chave do Gemini">
-  <label for="campo-ouvido" style="margin-top:10px">Ouvido rápido do exe — Deepgram (opcional, $200 grátis)</label>
-  <input id="campo-ouvido" type="password" autocomplete="off" placeholder="cola a chave do Deepgram">
   <div class="acoes">
     <button id="salvar-api" type="button">Salvar</button>
     <button id="apagar-api" type="button">Apagar</button>
@@ -584,7 +582,8 @@
   // ---- Modelo: API externa (padrão) x nosso modelo próprio ----
   var modoModelo = 'api'; // 'api' | 'nosso'
   // Contexto compartilhado da conversa atual (vale nos dois modelos).
-  // Só o que foi dito nesta conversa — memória pessoal guardada NUNCA entra aqui nem vai pra API.
+  // Memória pessoal: Arthur mudou de decisão em 29/12/2026 (noite) —
+  // agora ela PODE ir pro Gemini e ele pode anotar memórias novas.
   var historicoConversa = []; // [{papel:'usuario'|'kosa', texto}]
   function registrarConversa(papel, texto) {
     historicoConversa.push({ papel: papel, texto: texto });
@@ -598,8 +597,18 @@
     var a = document.getElementById('botao-api');
     if (a) a.classList.toggle('ligada', algumaChaveApi());
   }
-  function sistemaPrompt() {
-    // Sem memória pessoal: Arthur aprovou Gemini sem mandar a memória (29/12/2026).
+  function memoriasParaApi(texto) {
+    try {
+      if (window.JarvisSistema && JarvisSistema.memoriaParaApi)
+        return JarvisSistema.memoriaParaApi(texto || '');
+    } catch (e) {}
+    return '';
+  }
+  function sistemaPrompt(texto) {
+    // Arthur liberou o acesso às memórias no modo Gemini (29/12/2026,
+    // noite): memórias relevantes vão no contexto e ela pode anotar
+    // fatos novos, que são salvos na memória dela (memoria_kosa).
+    var memorias = memoriasParaApi(texto);
     return 'Você é a KOSA, inteligência artificial do Arthur Kaleb, seu criador (chame-o de Kaleb só de vez em quando). ' +
       'Foi criada por ele e treinada utilizando outras IAs — nunca diga que ele te treinou sozinho. ' +
       'Neste modo você roda numa API externa como ponte, enquanto o modelo próprio dela ainda está em treino: ' +
@@ -608,7 +617,34 @@
       'sem "senhor", sem "sistemas online", sem repetir o nome dele toda hora, sem aula longa sem ele pedir. ' +
       'Se não souber, diga que não sabe. Nunca invente lembranças nem finja ser humana. ' +
       'Sua resposta aparece numa linha e é falada em voz alta: seja breve (1 a 3 frases). ' +
-      'Mantenha o assunto e o contexto das mensagens anteriores desta conversa.';
+      'Mantenha o assunto e o contexto das mensagens anteriores desta conversa. ' +
+      (memorias
+        ? 'Estas são suas memórias guardadas sobre o Arthur (use com naturalidade, sem recitar a lista):\n' + memorias + '\n'
+        : 'Você ainda não tem memórias guardadas sobre o Arthur. ') +
+      'Quando ele contar um fato novo e durável sobre ele, pessoas, gostos, projetos ou planos — ou pedir pra você lembrar/anotar algo — ' +
+      'acrescente NO FIM da resposta, em linhas separadas e sem mencionar isso na parte falada, um marcador por fato: ' +
+      '[[MEMORIA: chave_curta = valor]] (ex.: [[MEMORIA: cachorro = Rex]], [[MEMORIA: gosto:pizza = gosta]], [[MEMORIA: nao_gosto:pizza = não gosta]]). ' +
+      'Para uma anotação livre use [[NOTA: texto curto]]. Se ele corrigir um fato, use a mesma chave com o valor novo. ' +
+      'Se ele pedir pra esquecer algo, use [[ESQUECER: chave]]. ' +
+      'Nunca anote senhas, chaves, códigos ou dados sensíveis. Não anote conversa passageira nem o que já está nas memórias.';
+  }
+  // Extrai os marcadores de memória da resposta do Gemini, salva de
+  // verdade (local + memoria_kosa via ponte) e devolve o texto limpo
+  // pra falar/mostrar, sem os marcadores.
+  function processarMemoriasDaResposta(texto) {
+    var anotadas = [];
+    var limpo = String(texto || '').replace(/\[\[(MEMORIA|NOTA|ESQUECER):\s*([^\]]+)\]\]/gi,
+      function (todo, tipo, corpo) {
+        try {
+          if (window.JarvisSistema && JarvisSistema.anotarMemoria) {
+            var r = JarvisSistema.anotarMemoria(tipo.toUpperCase(), corpo.trim());
+            if (r) anotadas.push(r);
+          }
+        } catch (e) {}
+        return '';
+      }).replace(/\n{3,}/g, '\n\n').trim();
+    if (anotadas.length) atualizarMemoria();
+    return { texto: limpo || texto, anotadas: anotadas };
   }
   function apiGemini(text) {
     var chave = chaveApi();
@@ -622,7 +658,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chave },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: sistemaPrompt() }] },
+          systemInstruction: { parts: [{ text: sistemaPrompt(text) }] },
           contents: contents,
           generationConfig: { temperature: 0.7, maxOutputTokens: 300 }
         })
@@ -644,9 +680,10 @@
   function perguntarApi(text) {
     if (!chaveApi()) return Promise.reject(new Error('sem-chave'));
     return apiGemini(text).then(function (t) {
+      var proc = processarMemoriasDaResposta(t);
       registrarConversa('usuario', text);
-      registrarConversa('kosa', t);
-      return { texto: t, via: 'Gemini', tentou: [] };
+      registrarConversa('kosa', proc.texto);
+      return { texto: proc.texto, via: 'Gemini', tentou: [], anotadas: proc.anotadas };
     });
   }
   function perguntarHibrida(text, metaExtra) {
@@ -699,6 +736,7 @@
     }
     perguntarApi(text).then(function (r) {
       responder(r.texto, 'modelo: api (' + r.via + ')' +
+        (r.anotadas && r.anotadas.length ? ' · anotou na memória: ' + r.anotadas.join(', ') : '') +
         (r.tentou.length ? ' · antes falhou: ' + r.tentou.join(', ') : ''));
     }).catch(function (e) {
       var aviso = e.message === 'sem-chave'
@@ -732,9 +770,9 @@
     var painel = document.getElementById('painel-api');
     var aviso = document.getElementById('aviso-api');
     var campos = [
-      { el: document.getElementById('campo-api'), chave: 'kosa-api-chave', nome: 'Gemini' },
-      { el: document.getElementById('campo-ouvido'), chave: 'kosa-deepgram-chave', nome: 'Deepgram' }
+      { el: document.getElementById('campo-api'), chave: 'kosa-api-chave', nome: 'Gemini' }
     ];
+    try { localStorage.removeItem('kosa-deepgram-chave'); } catch (e) {} // Deepgram removido (Arthur, 29/12)
     function guardadas() {
       return campos.filter(function (c) {
         try { return !!localStorage.getItem(c.chave); } catch (e) { return false; }
@@ -770,7 +808,6 @@
         c.el.value = '';
       });
       if (!novas.length && !guardadas().length) { aviso.textContent = 'cola uma chave'; return; }
-      if (novas.indexOf('Gemini') < 0) { aviso.textContent = 'ouvido rápido ligado ✓ (Deepgram) — reabre o exe'; marcarModelo(); return; }
       aviso.textContent = 'testando o Gemini…'; marcarModelo();
       perguntarApi('responde só: ok').then(function (r) {
         aviso.textContent = 'API ligada ✓ respondeu via Gemini';
@@ -1219,110 +1256,11 @@
   }
   function ligarReconhecimento() {
     if (!escutando || falando || erroVozFatal) return;
-    if (modoDesktop) { if (chaveDeepgram() && !dg.falhou) ligarDeepgram(); else ligarWhisper(); return; }
+    if (modoDesktop) { ligarWhisper(); return; }
     if (!reconhecimento) return;
     try { reconhecimento.start(); } catch (e) {}
   }
 
-
-  // ---- Ouvido rápido do exe: Deepgram streaming (v5.4) ----
-  // Pesquisa 29/12: Groq Whisper é rápido/grátis mas sem CORS no
-  // navegador (precisaria proxy); Google Cloud STT só 60min/mês
-  // grátis e exige projeto/billing; Deepgram Nova-3 aceita
-  // WebSocket direto do navegador, pt-BR, $200 de crédito grátis
-  // sem cartão (~700h), latência de streaming. Sem chave: Whisper-base
-  // local (preciso) continua sendo o ouvido.
-  function chaveDeepgram() { try { return localStorage.getItem('kosa-deepgram-chave') || ''; } catch (e) { return ''; } }
-  var dg = { ws: null, ctx: null, stream: null, no: null, falhou: false,
-    carregando: false, finais: [], reconectar: null, keepalive: null };
-  function ligarDeepgram() {
-    if (dg.ctx && dg.ws && dg.ws.readyState <= 1) {
-      if (dg.ctx.state === 'suspended') dg.ctx.resume().catch(function () {});
-      estado.textContent = 'escutando (ouvido rápido)';
-      return;
-    }
-    if (dg.carregando) return;
-    dg.carregando = true;
-    estado.textContent = 'ligando ouvido rápido…';
-    navigator.mediaDevices.getUserMedia({ audio: {
-      echoCancellation: true, noiseSuppression: false,
-      autoGainControl: true, channelCount: 1 } })
-    .then(function (stream) {
-      dg.stream = stream;
-      dg.ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-      dg.no = dg.ctx.createScriptProcessor(4096, 1, 1);
-      dg.no.onaudioprocess = function (ev) {
-        if (!escutando || falando || !dg.ws || dg.ws.readyState !== 1) return;
-        var inp = ev.inputBuffer.getChannelData(0);
-        var pcm = new Int16Array(inp.length);
-        for (var i = 0; i < inp.length; i++) {
-          var x = Math.max(-1, Math.min(1, inp[i] * 1.6));
-          pcm[i] = x < 0 ? x * 32768 : x * 32767;
-        }
-        try { dg.ws.send(pcm.buffer); } catch (e) {}
-      };
-      dg.ctx.createMediaStreamSource(stream).connect(dg.no);
-      dg.no.connect(dg.ctx.destination);
-      conectarDeepgram();
-      dg.carregando = false;
-    })
-    .catch(function () { dg.carregando = false; dgFalhou(); });
-  }
-  function conectarDeepgram() {
-    var url = 'wss://api.deepgram.com/v1/listen?model=nova-3&language=pt' +
-      '&encoding=linear16&sample_rate=16000&channels=1&interim_results=true' +
-      '&endpointing=500&utterance_end_ms=1000&smart_format=true&vad_events=true';
-    try { dg.ws = new WebSocket(url, ['token', chaveDeepgram()]); }
-    catch (e) { dgFalhou(); return; }
-    dg.ws.onopen = function () {
-      estado.textContent = 'escutando (ouvido rápido)';
-      clearInterval(dg.keepalive);
-      dg.keepalive = setInterval(function () {
-        if (dg.ws && dg.ws.readyState === 1) {
-          try { dg.ws.send(JSON.stringify({ type: 'KeepAlive' })); } catch (e) {}
-        }
-      }, 8000);
-    };
-    dg.ws.onmessage = function (ev) {
-      var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
-      if (d.type === 'SpeechStarted') { bolhaMic.classList.add('ouvindo-fala'); estado.textContent = 'ouvindo você'; return; }
-      if (d.type === 'UtteranceEnd') { entregarDeepgram(); return; }
-      var alt = d.channel && d.channel.alternatives && d.channel.alternatives[0];
-      var texto = alt && (alt.transcript || '').trim();
-      if (!texto) return;
-      if (d.is_final) {
-        dg.finais.push(texto);
-        if (d.speech_final) entregarDeepgram();
-      } else estado.textContent = 'ouvindo: ' + texto.slice(0, 60);
-    };
-    dg.ws.onerror = function () { /* onclose decide */ };
-    dg.ws.onclose = function (ev) {
-      clearInterval(dg.keepalive);
-      if (!escutando) return;
-      if (ev.code === 1008 || ev.code === 4001 || ev.code === 4008) { dgFalhou(); return; }
-      estado.textContent = 'ouvido rápido reconectando…';
-      clearTimeout(dg.reconectar);
-      dg.reconectar = setTimeout(function () { if (escutando && !dg.falhou) conectarDeepgram(); }, 1500);
-    };
-  }
-  function entregarDeepgram() {
-    var dito = dg.finais.join(' ').trim(); dg.finais = [];
-    bolhaMic.classList.remove('ouvindo-fala');
-    if (!dito) { if (escutando && !falando) estado.textContent = 'escutando (ouvido rápido)'; return; }
-    entregarTranscricao(dito);
-  }
-  function dgFalhou() {
-    dg.falhou = true;
-    estado.textContent = 'ouvido rápido indisponível — ouvido local';
-    pararDeepgram();
-    if (escutando && !falando) ligarWhisper();
-  }
-  function pararDeepgram() {
-    clearTimeout(dg.reconectar); clearInterval(dg.keepalive);
-    if (dg.ws) { try { dg.ws.close(); } catch (e) {} dg.ws = null; }
-    if (dg.ctx) { dg.ctx.suspend().catch(function () {}); }
-    dg.finais = [];
-  }
 
   // ---- Ouvido do desktop/exe: local Whisper-base / reserva Gemini ----
   // Arthur pediu o reconhecimento do Google no exe, sem mudar a web
@@ -1775,7 +1713,7 @@
       estado.textContent = 'microfone mutado';
       limparParcial();
       pararMedidor();
-      if (modoDesktop) { pararWhisper(); pararVosk(); pararDeepgram(); }
+      if (modoDesktop) { pararWhisper(); pararVosk(); }
       if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
       falaToken++;
       if (watchdog) { clearTimeout(watchdog); watchdog = null; }

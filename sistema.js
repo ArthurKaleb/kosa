@@ -1255,6 +1255,64 @@
     },
     preverEnsemble: preverEnsemble,
     sessaoPrincipal: sessaoPrincipal,
+    // Memórias relevantes pro modo API/Gemini (Arthur liberou o acesso
+    // em 29/12/2026, noite). Poucas memórias: vão todas. Muitas: as
+    // mais parecidas com a mensagem + as básicas de identidade/gostos.
+    memoriaParaApi: function (texto) {
+      var fatos = sessaoPrincipal.fatos || {};
+      var chaves = Object.keys(fatos);
+      if (!chaves.length) return '';
+      var alvo = normalizar(texto || '');
+      var palavras = alvo.split(/[^a-z0-9]+/).filter(function (w) { return w.length > 2; });
+      function pontos(k) {
+        var base = normalizar(k + ' ' + fatos[k].valor), n = 0;
+        palavras.forEach(function (w) { if (base.indexOf(w) >= 0) n += 2; });
+        if (/^(nome|idade|cidade|trabalho|escola)/.test(k)) n += 1;
+        if (k.indexOf('gosto:') === 0 || k.indexOf('nao_gosto:') === 0) n += 0.5;
+        return n;
+      }
+      var escolhidas = chaves.slice().sort(function (a, b) { return pontos(b) - pontos(a); });
+      if (escolhidas.length > 30) escolhidas = escolhidas.slice(0, 30);
+      var linhas = escolhidas.sort().map(function (k) {
+        return '- ' + k + ': ' + fatos[k].valor;
+      });
+      var resumos = (sessaoPrincipal.resumosRemotos || '').trim();
+      if (resumos) linhas.push('Resumos de conversas antigas:\n' + resumos.slice(-1200));
+      return linhas.join('\n');
+    },
+    // Anotação vinda do Gemini ([[MEMORIA: chave = valor]], [[NOTA: ...]],
+    // [[ESQUECER: chave]]): salva de verdade — localStorage e, havendo
+    // chave, sincroniza pro memoria_kosa pela ponte existente.
+    anotarMemoria: function (tipo, corpo) {
+      corpo = String(corpo || '').trim();
+      if (!corpo || corpo.length > 300) return null;
+      if (/(senha|chave|api[_-]?key|token|codigo de acesso)/i.test(corpo)) return null;
+      if (tipo === 'NOTA') {
+        var chaveNota = 'nota:' + slug(corpo).slice(0, 40);
+        if (!chaveNota.slice(5)) return null;
+        sessaoPrincipal.definirFato(chaveNota, corpo);
+        return corpo;
+      }
+      if (tipo === 'ESQUECER') {
+        var alvo = slug(corpo);
+        var achou = Object.keys(sessaoPrincipal.fatos).filter(function (k) {
+          return slug(k) === alvo || k === corpo;
+        });
+        achou.forEach(function (k) { sessaoPrincipal.apagarFato(k); });
+        return achou.length ? 'esqueceu ' + achou.join(', ') : null;
+      }
+      var m = corpo.match(/^([a-zA-Z0-9_:\- ]{1,60}?)\s*=\s*(.+)$/);
+      if (!m) return null;
+      var chave = m[1].trim().toLowerCase().replace(/\s+/g, '_');
+      var valor = m[2].trim();
+      if (!valor || valor.length > 200) return null;
+      if (!/^[a-z0-9_]+(:[a-z0-9_]+)?$/.test(chave)) chave = slug(chave);
+      if (!chave) return null;
+      var atual = sessaoPrincipal.obterFato(chave);
+      if (atual === valor) return null; // já sabia: não re-anota
+      sessaoPrincipal.definirFato(chave, valor);
+      return chave + ' = ' + valor;
+    },
     memoriaStatus: function () { return sessaoPrincipal.memoriaRemota; },
     memoriaFonte: function () { return sessaoPrincipal.fonteMemoria; },
     chaveMemoria: {
