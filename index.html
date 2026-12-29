@@ -175,6 +175,17 @@
     border: 2px solid rgba(22,22,22,.45); animation: onda 1.8s ease-out infinite;
   }
   .bolha-mic.ouvindo-fala { background: #2e7d32; }
+  /* medidor de nível do microfone (v2.9): barrinha discreta ao lado da bolinha,
+     pra ele ver que ela está ouvindo mesmo falando baixo */
+  .nivel-mic {
+    position: fixed; right: 96px; bottom: 51px; z-index: 60;
+    width: 46px; height: 4px; border-radius: 99px; background: var(--linha);
+    overflow: hidden; opacity: 0; transition: opacity .35s; pointer-events: none;
+  }
+  .nivel-mic.ativo { opacity: 1; }
+  .nivel-mic i { display: block; height: 100%; width: 0%; border-radius: 99px;
+    background: var(--tinta); transition: width .07s linear; }
+  body.modo-papel .nivel-mic { display: none !important; }
   @keyframes onda {
     0% { transform: scale(.85); opacity: 1; }
     100% { transform: scale(1.25); opacity: 0; }
@@ -329,7 +340,7 @@
 <script>
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
-<div class="versao" id="versao">v2.8</div>
+<div class="versao" id="versao">v2.9</div>
 <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
 <div class="painel-chave" id="painel-chave">
   <label for="campo-chave">Chave da memória</label>
@@ -342,6 +353,7 @@
   <div class="aviso" id="aviso-chave"></div>
 </div>
 <button class="botao-flutuar" id="botao-flutuar" title="Bolinha flutuante sobre outras janelas">flutuar</button>
+<div class="nivel-mic" id="nivel-mic" aria-hidden="true"><i id="nivel-mic-barra"></i></div>
 <button class="bolha-mic mutado" id="bolha-mic" aria-label="Microfone da KOSA" title="Clique para a KOSA escutar; clique de novo para mutar">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <rect x="9" y="3" width="6" height="11" rx="3"></rect>
@@ -531,6 +543,91 @@
       janelaFlutuante.document.body.classList.toggle('ouvindo', escutando && !falando);
     }
   }
+  // ---- Ouvido mais sensível (v2.9) ----
+  // A Web Speech API do Chrome captura o microfone por conta própria e NÃO
+  // aceita um stream amplificado nosso — ganho via WebAudio não entra nela.
+  // O que ajuda de verdade nessa rota:
+  //  1) stream próprio com autoGainControl ligado e noiseSuppression
+  //     DESLIGADO (supressão de ruído corta voz baixa) mantido vivo enquanto
+  //     escuta: mantém a captura quente, pede ganho automático ao aparelho
+  //     e alimenta o medidor de nível discreto ao lado da bolinha;
+  //  2) resgate da transcrição parcial: falando baixo, o Chrome muitas
+  //     vezes mostra o parcial e descarta sem gerar final — se o parcial
+  //     ficar parado, ele vira a pergunta em vez de sumir;
+  //  3) maxAlternatives: aproveita a melhor alternativa, não só a primeira;
+  //  4) reinício rápido do reconhecimento (sem buraco surdo entre frases).
+  // Na rota local (Vosk, desktop) o áudio passa por nós, então lá sim há
+  // ganho real (GainNode + compressor) antes do reconhecedor.
+  var medidor = { stream: null, ctx: null, analisador: null, raf: 0, ligando: false };
+  function ligarMedidor() {
+    if (medidor.stream || medidor.ligando) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    medidor.ligando = true;
+    navigator.mediaDevices.getUserMedia({ audio: {
+      echoCancellation: true,       // ajuda o anti-eco
+      noiseSuppression: false,      // supressão corta voz baixa: fora
+      autoGainControl: true,        // ganho automático: voz baixa sobe
+      channelCount: 1
+    } }).then(function (stream) {
+      medidor.ligando = false;
+      if (!escutando) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      medidor.stream = stream;
+      medidor.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      medidor.analisador = medidor.ctx.createAnalyser();
+      medidor.analisador.fftSize = 512;
+      medidor.ctx.createMediaStreamSource(stream).connect(medidor.analisador);
+      document.getElementById('nivel-mic').classList.add('ativo');
+      var dados = new Uint8Array(medidor.analisador.fftSize);
+      var barra = document.getElementById('nivel-mic-barra');
+      var suave = 0;
+      (function medir() {
+        if (!medidor.stream) return;
+        medidor.raf = requestAnimationFrame(medir);
+        medidor.analisador.getByteTimeDomainData(dados);
+        var soma = 0;
+        for (var i = 0; i < dados.length; i++) {
+          var v = (dados[i] - 128) / 128;
+          soma += v * v;
+        }
+        var rms = Math.sqrt(soma / dados.length);
+        // limiar baixo + curva raiz: sussurro já mexe a barrinha
+        var nivel = falando ? 0 : Math.min(1, Math.sqrt(Math.max(0, rms - 0.004) * 6));
+        suave = Math.max(nivel, suave * 0.82); // sobe na hora, desce macio
+        barra.style.width = Math.round(suave * 100) + '%';
+        if (suave > 0.12 && escutando && !falando) bolhaMic.classList.add('ouvindo-fala');
+        else if (!parcialAtual) bolhaMic.classList.remove('ouvindo-fala');
+      })();
+    }).catch(function () { medidor.ligando = false; /* sem medidor, escuta segue */ });
+  }
+  function pararMedidor() {
+    if (medidor.raf) cancelAnimationFrame(medidor.raf);
+    medidor.raf = 0;
+    if (medidor.stream) medidor.stream.getTracks().forEach(function (t) { t.stop(); });
+    medidor.stream = null;
+    if (medidor.ctx) medidor.ctx.close().catch(function () {});
+    medidor.ctx = null; medidor.analisador = null;
+    var el = document.getElementById('nivel-mic');
+    if (el) el.classList.remove('ativo');
+  }
+  // Resgate do parcial (voz baixa que o Chrome descartaria)
+  var parcialAtual = '';
+  var parcialTimer = null;
+  function limparParcial() {
+    parcialAtual = '';
+    if (parcialTimer) { clearTimeout(parcialTimer); parcialTimer = null; }
+  }
+  function agendarResgateParcial() {
+    if (parcialTimer) clearTimeout(parcialTimer);
+    parcialTimer = setTimeout(resgatarParcial, 1800); // parou de falar: aproveita
+  }
+  function resgatarParcial() {
+    var dito = parcialAtual.trim();
+    limparParcial();
+    if (dito && escutando && !falando && !ehEco(dito)) {
+      bolhaMic.classList.remove('ouvindo-fala');
+      perguntar(dito);
+    }
+  }
   var vozLiberada = modoDesktop; // desktop: app aberto por ele; papel offscreen nao recebe clique/tecla
   document.addEventListener('pointerdown', function () { vozLiberada = true; }, true);
   document.addEventListener('keydown', function () { vozLiberada = true; }, true);
@@ -590,6 +687,7 @@
     }, limite);
   }
   function iniciarFala(texto) {
+    limparParcial(); // anti-eco: nada de resgatar parcial enquanto ela fala
     var token = ++falaToken;
     ultimaFala = texto;
     falando = true;
@@ -829,7 +927,8 @@
       .then(function (modelo) {
         vosk.modelo = modelo;
         return navigator.mediaDevices.getUserMedia({ audio: {
-          echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+          echoCancellation: true, noiseSuppression: false, // supressão corta voz baixa
+          autoGainControl: true, channelCount: 1 } });
       })
       .then(function (stream) {
         vosk.stream = stream;
@@ -852,7 +951,19 @@
           if (!escutando || falando) return; // mutado/falando: nao ouve a si mesma
           try { vosk.reconhecedor.acceptWaveform(ev.inputBuffer); } catch (e) {}
         };
-        vosk.ctx.createMediaStreamSource(stream).connect(vosk.no);
+        // Ganho real pra voz baixa (aqui o áudio passa por nós):
+        // amplifica ~2,4x e o compressor segura os picos pra não distorcer.
+        var ganho = vosk.ctx.createGain();
+        ganho.gain.value = 2.4;
+        var compressor = vosk.ctx.createDynamicsCompressor();
+        compressor.threshold.value = -42;
+        compressor.knee.value = 24;
+        compressor.ratio.value = 10;
+        compressor.attack.value = 0.003;
+        compressor.release.value = 0.25;
+        vosk.ctx.createMediaStreamSource(stream).connect(ganho);
+        ganho.connect(compressor);
+        compressor.connect(vosk.no);
         vosk.no.connect(vosk.ctx.destination);
         vosk.carregando = false;
         if (ps) ps.textContent = '';
@@ -871,28 +982,44 @@
     reconhecimento.lang = 'pt-BR';
     reconhecimento.continuous = true;
     reconhecimento.interimResults = true;
+    reconhecimento.maxAlternatives = 5; // voz baixa: aproveita a melhor alternativa
     reconhecimento.onresult = function (evento) {
       for (var i = evento.resultIndex; i < evento.results.length; i++) {
         var resultado = evento.results[i];
+        // melhor alternativa não vazia (a 1ª pode vir vazia falando baixo)
+        var texto = '';
+        for (var a = 0; a < resultado.length; a++) {
+          var alt = (resultado[a].transcript || '').trim();
+          if (alt) { texto = alt; break; }
+        }
         if (resultado.isFinal) {
+          limparParcial();
           bolhaMic.classList.remove('ouvindo-fala');
-          var dito = resultado[0].transcript.trim();
-          if (dito && !falando && !ehEco(dito)) perguntar(dito);
-        } else {
-          // começou a falar
+          if (texto && !falando && !ehEco(texto)) perguntar(texto);
+        } else if (texto) {
+          // começou a falar (mesmo baixinho): guarda o parcial pra resgatar
+          // se o Chrome descartar sem gerar final
+          parcialAtual = texto;
+          agendarResgateParcial();
           bolhaMic.classList.add('ouvindo-fala');
           estado.textContent = 'ouvindo você';
         }
       }
     };
     reconhecimento.onend = function () {
-      // terminou / silêncio: religa sozinha (NUNCA apos erro fatal)
-      if (escutando && !falando && !erroVozFatal) setTimeout(ligarReconhecimento, 250);
+      // se sobrou parcial sem final (voz baixa descartada), aproveita já
+      if (parcialAtual) resgatarParcial();
+      // terminou / silêncio: religa rápido, sem buraco surdo
+      // (NUNCA apos erro fatal)
+      if (escutando && !falando && !erroVozFatal) setTimeout(ligarReconhecimento, 60);
     };
     reconhecimento.onerror = function (evento) {
       var fatais = ['not-allowed', 'service-not-allowed', 'network', 'audio-capture', 'language-not-supported'];
       if (fatais.indexOf(evento.error) >= 0) {
+        limparParcial();
         mostrarErroVoz('erro de voz: ' + evento.error + ' (parou de tentar)');
+      } else if (evento.error === 'no-speech' && parcialAtual) {
+        resgatarParcial(); // ouviu baixinho mas achou que era silêncio
       }
     };
   }
@@ -907,9 +1034,12 @@
     if (escutando) {
       vozLiberada = true;
       estado.textContent = 'escutando';
+      ligarMedidor();
       ligarReconhecimento();
     } else {
       estado.textContent = 'microfone mutado';
+      limparParcial();
+      pararMedidor();
       if (modoDesktop) pararVosk();
       if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
       falaToken++;
@@ -992,6 +1122,7 @@
     if (localStorage.getItem('kosa-microfone') === '1' && (Reconhecimento || modoDesktop)) {
       escutando = true;
       atualizarBolha();
+      ligarMedidor();
       ligarReconhecimento();
     }
   } catch (e) {}
