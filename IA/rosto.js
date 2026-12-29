@@ -38,7 +38,7 @@
 })();
 
 (function(){
-  if (/[?&](desktop|papel)=1/.test(location.search)) {
+  if (/[?&](desktop|papel|papel-chrome)=1/.test(location.search)) {
     document.body.classList.add('modo-desktop');
     var o = document.getElementById('kosa-orbe'); if (o) o.remove();
     return;

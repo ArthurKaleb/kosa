@@ -408,10 +408,10 @@
 </div>
 <script>
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
-  if (/[?&]desktop=1/.test(location.search)) document.body.classList.add('modo-desktop');
+  if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v5.4</span>
+  <span class="versao" id="versao">v5.5</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -781,6 +781,9 @@
   // Desktop (Electron): webkitSpeechRecognition existe mas o servico do
   // Google falha (erro "network") -> reconhecimento LOCAL pt-BR com Vosk.
   var modoDesktop = /[?&]desktop=1/.test(location.search);
+  // Papel via Chrome instalado (exe experimental): visual de papel, mas o
+  // ouvido e o reconhecedor do Chrome (rapido/gratis), nao o local.
+  var modoPapelChrome = /[?&]papel-chrome=1/.test(location.search);
   var erroVozFatal = false;
   function mostrarErroVoz(msg) {
     erroVozFatal = true; escutando = false;
@@ -893,7 +896,7 @@
       perguntar(dito);
     }
   }
-  var vozLiberada = modoDesktop; // desktop: app aberto por ele; papel offscreen nao recebe clique/tecla
+  var vozLiberada = modoDesktop || modoPapelChrome; // desktop: app aberto por ele; papel offscreen nao recebe clique/tecla
   document.addEventListener('pointerdown', function () { vozLiberada = true; }, true);
   document.addEventListener('keydown', function () { vozLiberada = true; }, true);
   if ('speechSynthesis' in window) {
@@ -1059,7 +1062,7 @@
   }
   document.addEventListener('pointerdown', function () { carregarFaber(); }, { once: true });
   document.addEventListener('keydown', function () { carregarFaber(); }, { once: true });
-  if (modoDesktop) carregarFaber(); // pre-carrega: papel offscreen nao recebe clique/tecla
+  if (modoDesktop || modoPapelChrome) carregarFaber(); // pre-carrega: papel offscreen nao recebe clique/tecla
   // v4.0 latencia: pre-carrega a Faber assim que a pagina fica ociosa,
   // sem esperar clique/tecla (modelo ~95 MB baixa 1x e fica em cache).
   if (window.requestIdleCallback) requestIdleCallback(function () { carregarFaber(); }, { timeout: 2500 });
