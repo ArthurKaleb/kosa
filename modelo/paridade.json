@@ -3,14 +3,14 @@
   "prompt": "oi",
   "tokens_greedy_20": [
    84,
-   110,
+   862,
    38,
    1432,
    2742,
    2229,
    68
   ],
-  "texto": "Oi! Como posso ajudar?"
+  "texto": "Opa! Como posso ajudar?"
  },
  {
   "prompt": "quem é você?",
@@ -20,45 +20,38 @@
    2661,
    49,
    352,
-   3651,
-   5391,
-   2819,
-   579,
-   2880,
-   263,
-   4121,
-   2784,
-   977,
-   4089,
+   4144,
+   321,
+   4255,
    51,
-   3871,
-   1938,
-   3602,
-   262
+   931,
+   1385,
+   2336,
+   49,
+   516,
+   1361,
+   268,
+   2439,
+   263,
+   2229,
+   51
   ],
-  "texto": "Sou a KOSA, uma inteligência artificial criada pelo Arthur e treinada utilizando outras IAs. Ainda estou aprendendo a"
+  "texto": "Sou a KOSA, uma IA em aprendizado. Não sou humana, mas gosto de conversar e ajudar."
  },
  {
   "prompt": "meu cachorro se chama Rex",
   "tokens_greedy_20": [
-   85,
-   265,
-   4162,
-   49,
-   1905,
-   3334,
+   70,
+   490,
+   1912,
+   63,
+   5640,
    51,
-   1220,
+   1432,
+   576,
    323,
-   1503,
-   344,
-   343,
-   476,
-   417,
-   4649,
-   1403,
    68
   ],
-  "texto": "Prazer, boa escolha. Ele é bagunceiro ou tranquilo?"
+  "texto": "Anotado: Bob. Como ele é?"
  }
 ]

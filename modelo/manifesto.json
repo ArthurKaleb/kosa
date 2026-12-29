@@ -1,7 +1,7 @@
 {
- "sessao": "2",
- "passo": 2623,
- "nota": "7/160",
+ "sessao": "3",
+ "passo": 3948,
+ "nota": "pendente",
  "config": {
   "vocab_size": 6144,
   "contexto": 256,
@@ -11,25 +11,25 @@
   "d_mlp": 1280
  },
  "arquivos": {
-  "pesos-sessao2.bin": {
-   "bytes": 12722469,
-   "sha256": "d45873abc12d7d8cb75596e9e9dcc1aa104fdfb0ae34668c208c486dc85a762a"
+  "pesos-sessao3.bin": {
+   "bytes": 12720731,
+   "sha256": "22f1a601745fbd5169dba89357365a0c89faad831885a9649921ac798422091d"
   },
   "pesos1.b64": {
-   "bytes": 8481648,
-   "sha256": "0c720e8348c66bde2c3b949ee35f41923df1828b269ec3cdb90d9ca728e2d42f"
+   "bytes": 8480488,
+   "sha256": "8c3f6bd9e81fc68685c77f392753c58f0de6e8f1336efb4f22822f6afb629653"
   },
   "pesos2.b64": {
-   "bytes": 8481648,
-   "sha256": "e71eb69b5a6d1b611df4c6e8e1d9b7079b1a465a99fb86d03a28fa77c7532ee0"
+   "bytes": 8480488,
+   "sha256": "7b63f1de39d72ff166cb26fca00040bd6df0725257837030f48ee3e64b1682ac"
   },
   "tokenizer.json": {
    "bytes": 143124,
    "sha256": "af2369da2b121e460e5cbdfad5cbbcaedb71d8545dcd5d0fc06925cc7dd8c4fd"
   },
   "paridade.json": {
-   "bytes": 795,
-   "sha256": "2768e39e024786fa3f2b684d5f4ab9e6f75c05bc9cbf0c2dab4b9d8f59113bff"
+   "bytes": 671,
+   "sha256": "d4575c50f3af6da86c65009fd537063a98418e49dceca6db5072c0c347c0b6d0"
   }
  },
  "formato": "header JSON + int8 por linha (escalas no header) + f32; matrizes transpostas (linha=saída)"
