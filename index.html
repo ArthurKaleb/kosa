@@ -405,7 +405,7 @@
 <script>
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
-<div class="versao" id="versao">v3.3</div>
+<div class="versao" id="versao">v3.4</div>
 <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
 <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
 <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -563,7 +563,13 @@
 
   // ---- Modelo: API externa (padrão) x nosso modelo próprio ----
   var modoModelo = 'api'; // 'api' | 'nosso'
-  var historicoApi = [];
+  // Contexto compartilhado da conversa atual (vale nos dois modelos).
+  // Só o que foi dito nesta conversa — memória pessoal guardada NUNCA entra aqui nem vai pra API.
+  var historicoConversa = []; // [{papel:'usuario'|'kosa', texto}]
+  function registrarConversa(papel, texto) {
+    historicoConversa.push({ papel: papel, texto: texto });
+    if (historicoConversa.length > 20) historicoConversa = historicoConversa.slice(-20);
+  }
   function chaveApi() { try { return localStorage.getItem('kosa-api-chave') || ''; } catch (e) { return ''; } }
   function marcarModelo() {
     var b = document.getElementById('botao-modelo');
@@ -572,23 +578,23 @@
     if (a) a.classList.toggle('ligada', !!chaveApi());
   }
   function sistemaPrompt() {
-    var fatos = '';
-    try {
-      var f = JSON.parse(localStorage.getItem('jarvis-sistema-fatos') || '{}');
-      var ks = Object.keys(f);
-      if (ks.length) fatos = ' Fatos que você lembra dele: ' + ks.map(function (k) { return k + ': ' + JSON.stringify(f[k]); }).join('; ') + '.';
-    } catch (e) {}
-    return 'Você é a KOSA, inteligência artificial do Arthur (chame-o de Kaleb só de vez em quando). ' +
+    // Sem memória pessoal: Arthur aprovou Gemini sem mandar a memória (29/12/2026).
+    return 'Você é a KOSA, inteligência artificial do Arthur Kaleb, seu criador (chame-o de Kaleb só de vez em quando). ' +
       'Foi criada por ele e treinada utilizando outras IAs — nunca diga que ele te treinou sozinho. ' +
+      'Neste modo você roda numa API externa como ponte, enquanto o modelo próprio dela ainda está em treino: ' +
+      'nunca finja ser esse modelo próprio; se perguntarem, diga isso com naturalidade. ' +
       'Responda em português do Brasil natural e curto, como um amigo: humor leve, sem sarcasmo se ele estiver mal, ' +
       'sem "senhor", sem "sistemas online", sem repetir o nome dele toda hora, sem aula longa sem ele pedir. ' +
       'Se não souber, diga que não sabe. Nunca invente lembranças nem finja ser humana. ' +
-      'Sua resposta aparece numa linha e é falada em voz alta: seja breve (1 a 3 frases).' + fatos;
+      'Sua resposta aparece numa linha e é falada em voz alta: seja breve (1 a 3 frases). ' +
+      'Mantenha o assunto e o contexto das mensagens anteriores desta conversa.';
   }
   function perguntarApi(text) {
     var chave = chaveApi();
     if (!chave) return Promise.reject(new Error('sem-chave'));
-    var contents = historicoApi.slice(-10).concat([{ role: 'user', parts: [{ text: text }] }]);
+    var contents = historicoConversa.slice(-10).map(function (m) {
+      return { role: m.papel === 'usuario' ? 'user' : 'model', parts: [{ text: m.texto }] };
+    }).concat([{ role: 'user', parts: [{ text: text }] }]);
     var modelos = ['gemini-2.5-flash', 'gemini-flash-latest'];
     function tentar(i) {
       return fetch('https://generativelanguage.googleapis.com/v1beta/models/' + modelos[i] + ':generateContent', {
@@ -609,9 +615,8 @@
         var t = j && j.candidates && j.candidates[0] && j.candidates[0].content &&
           j.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('').trim();
         if (!t) throw new Error('api-vazia');
-        historicoApi.push({ role: 'user', parts: [{ text: text }] });
-        historicoApi.push({ role: 'model', parts: [{ text: t }] });
-        if (historicoApi.length > 20) historicoApi = historicoApi.slice(-20);
+        registrarConversa('usuario', text);
+        registrarConversa('kosa', t);
         return t;
       });
     }
@@ -620,6 +625,8 @@
   function perguntarHibrida(text, metaExtra) {
     return KosaAPI.ready.then(function () {
       var r = KosaAPI.chat(text);
+      registrarConversa('usuario', text);
+      registrarConversa('kosa', r.response);
       responder(r.response,
         (metaExtra ? metaExtra + ' · ' : '') + 'intenção: ' + r.intent + ' · ' + Math.round(r.confidence * 100) + '% de confiança',
         r.acao);
@@ -634,8 +641,13 @@
       estado.textContent = 'carregando nosso modelo…';
       ModeloProprio.carregar().then(function () {
         estado.textContent = 'pensando (nosso modelo)…';
+        if (ModeloProprio.definirHistorico) {
+          ModeloProprio.definirHistorico(historicoConversa.map(function (m) { return [m.papel, m.texto]; }));
+        }
         return ModeloProprio.responder(text, function () {});
       }).then(function (t) {
+        registrarConversa('usuario', text);
+        registrarConversa('kosa', t);
         var info = ModeloProprio.info() || {};
         responder(t, 'nosso modelo · sessão ' + info.sessao + ' · passo ' + info.passo + ' · nota ' + info.nota);
       }).catch(function (e) {
@@ -696,7 +708,7 @@
       campo.value = ''; aviso.textContent = 'testando…'; marcarModelo();
       perguntarApi('responde só: ok').then(function () {
         aviso.textContent = 'chave guardada ✓ API ligada';
-        historicoApi = historicoApi.slice(0, -2);
+        historicoConversa = historicoConversa.slice(0, -2);
       }).catch(function (e) {
         aviso.textContent = 'guardada, mas o teste falhou (' + e.message + ') — confere a chave';
       });

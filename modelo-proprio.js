@@ -148,5 +148,6 @@ async function responder(texto,aoToken){
 }
 
 
-return{carregar:function(){if(!carregado)carregado=carregar();return carregado;},responder:responder,info:function(){return info;}};
+return{carregar:function(){if(!carregado)carregado=carregar();return carregado;},responder:responder,info:function(){return info;},
+definirHistorico:function(h){historico=(h||[]).slice(-8).map(function(x){return[x[0]==="usuario"?"usuario":"kosa",String(x[1]||"")];});}};
 })();
