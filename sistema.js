@@ -373,6 +373,41 @@
     return null;
   }
 
+
+  // -- memória persistente: ponte nativa (memoria_kosa) ------------------
+  // No programa desktop, window.kosaMemoria.ler()/salvar(texto) leem e
+  // gravam o memoria.md do repositório privado. No navegador comum a
+  // ponte não existe: fica só o localStorage, sem erro na tela.
+  function slug(t){return normalizar(t).replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'');}
+  function gerarMemoriaMd(sessao){
+    var fatos=[],prefs=[],comb=[];
+    Object.keys(sessao.fatos).sort().forEach(function(k){
+      var linha='- '+k+': '+sessao.fatos[k].valor;
+      if(/^(gosto|nao_gosto|cor_favorita|jogo_favorito)/.test(k))prefs.push(linha);
+      else if(k.indexOf('combinado:')===0)comb.push(linha);
+      else fatos.push(linha);
+    });
+    return '# Memória da KOSA\n\nEste arquivo guarda o que a KOSA aprende com o tempo. '+
+      'Ele começa vazio de propósito: nada entra aqui sem ser dito e confirmado.\n\n'+
+      '## Fatos\n'+(fatos.length?fatos.join('\n')+'\n':'')+'\n'+
+      '## Preferências\n'+(prefs.length?prefs.join('\n')+'\n':'')+'\n'+
+      '## Combinados\n'+(comb.length?comb.join('\n')+'\n':'')+'\n'+
+      '## Resumos de conversas\n'+(sessao.resumosRemotos||'');
+  }
+  function lerMemoriaMd(texto){
+    var fatos={},resumos='',secao='';
+    String(texto||'').split(/\r?\n/).forEach(function(linha){
+      var t=linha.trim();
+      if(t.indexOf('## ')===0){secao=normalizar(t.slice(3));return;}
+      if(secao.indexOf('resumos')===0){if(t)resumos+=linha+'\n';return;}
+      var m=t.match(/^-\s+((?:gosto|nao_gosto|nota|combinado|aprendido):[a-z0-9_]+|[a-z0-9_]+):\s+(.+)$/);
+      if(m)fatos[m[1].trim()]={valor:m[2].trim(),historico:[]};
+      else if(t.indexOf('- ')===0&&secao)
+        fatos['nota:'+slug(t.slice(2)).slice(0,40)]={valor:t.slice(2),historico:[]};
+    });
+    return {fatos:fatos,resumos:resumos};
+  }
+
   function Sessao(opcoes) {
     opcoes = opcoes || {};
     this.persistir = !!opcoes.persistir;
@@ -390,7 +425,55 @@
     this.nome = (this.fatos.nome && this.fatos.nome.valor) || 'Arthur';
     this.giros = { piada: 0, historia: 0, fato: 0, motivacao: 0, incerteza: 0, ouvindo: 0, saudacao: 0 };
     this.conhecimento = conhecimentoGlobal;
+    this.ultimoAssunto = null;
+    this.confirmarApagarTudo = false;
+    this.resumosRemotos = '';
+    this.memoriaRemota = 'sem ponte';
+    this.ponte = (this.persistir && typeof window !== 'undefined' &&
+                  window.kosaMemoria) ? window.kosaMemoria : null;
+    if (this.ponte) this.carregarMemoriaRemota();
   }
+  Sessao.prototype.carregarMemoriaRemota = function () {
+    var eu = this;
+    this.memoriaRemota = 'carregando';
+    return this.ponte.ler().then(function (texto) {
+      var remota = lerMemoriaMd(texto);
+      eu.resumosRemotos = remota.resumos;
+      var locaisExtras = Object.keys(eu.fatos).some(function (k) {
+        return !remota.fatos[k];
+      });
+      Object.keys(remota.fatos).forEach(function (k) { eu.fatos[k] = remota.fatos[k]; });
+      if (eu.fatos.nome) eu.nome = eu.fatos.nome.valor;
+      eu.salvarFatos();
+      eu.memoriaRemota = 'ligada';
+      if (locaisExtras) eu.sincronizarMemoria();
+      return true;
+    }).catch(function () {
+      eu.memoriaRemota = 'indisponivel';  // sem chave/rede: conversa normal
+      return false;
+    });
+  };
+  Sessao.prototype.sincronizarMemoria = function () {
+    if (!this.ponte) return Promise.resolve(false);
+    var eu = this;
+    clearTimeout(this._syncTimer);
+    return new Promise(function (resolve) {
+      eu._syncTimer = setTimeout(function () {
+        eu.ponte.salvar(gerarMemoriaMd(eu)).then(function () {
+          eu.memoriaRemota = 'ligada'; resolve(true);
+        }).catch(function () {
+          eu.memoriaRemota = 'indisponivel'; resolve(false);
+        });
+      }, 600);
+    });
+  };
+  Sessao.prototype.apagarFato = function (chave) {
+    if (!this.fatos[chave]) return false;
+    delete this.fatos[chave];
+    this.salvarFatos();
+    this.sincronizarMemoria();
+    return true;
+  };
   Sessao.prototype.salvarFatos = function () {
     if (this.loja) {
       try { this.loja.setItem(CHAVE_FATOS, JSON.stringify(this.fatos)); } catch (e) {}
@@ -404,6 +487,7 @@
       historico.push({ valor: anterior, quando: new Date().toISOString() });
     this.fatos[chave] = { valor: valor, historico: historico };
     this.salvarFatos();
+    this.sincronizarMemoria();
     return { chave: chave, valor: valor, anterior: anterior,
              contradicao: anterior !== null && anterior !== valor };
   };
@@ -581,8 +665,11 @@
       return ['Tédio detectado, senhor. Opções: uma piada minha (risco seu), um fato curioso, ou abrir o Party Club e humilhar a família. Recomendo a terceira.', 'conversa'];
     if (/sentido da vida|para que (eu )?existo|por que existimos/.test(texto))
       return ['Pergunta profunda para uma segunda-feira, Kaleb. Minha resposta de mordomo: construir coisas com quem você gosta e rir no processo. O resto é detalhe.', 'conversa'];
-    if (/me da um conselho|algum conselho|o que eu faco/.test(texto))
-      return ['Conselho de mordomo, Kaleb: termine uma coisa antes de começar três. E teste no aparelho de verdade — você mesmo me ensinou isso.', 'conversa'];
+    if (/me da um conselho|algum conselho|o que eu faco/.test(texto)) {
+      if (this.ultimoAssunto === 'briga')
+        return ['Sobre a briga: espera a cabeça esfriar, depois chama pra conversar sem acusar — fala como você se sentiu e escuta o lado dele. Se a amizade vale, um pedido de desculpas sincero resolve mais que ter razão.', 'conversa'];
+      return ['Conselho prático: termine uma coisa antes de começar três. E teste no aparelho de verdade — você mesmo me ensinou isso.', 'conversa'];
+    }
     if (/conta uma piada|me faz rir/.test(texto))
       return [this.girar('piada', PIADAS), 'piada'];
     // discordar quando ele afirma algo errado que ela conhece
@@ -656,8 +743,110 @@
   ];
   Sessao.prototype.memoriaFatos = function (original, texto) {
     var i, m;
+    var eu = this;
+    function rotulo(k) {
+      return k.replace(/^(gosto|nao_gosto|nota|combinado|aprendido):/, '')
+              .replace(/_/g, ' ');
+    }
+    function listar() {
+      var ks = Object.keys(eu.fatos);
+      if (!ks.length) return 'Ainda não guardei nada sobre você. Me conta algo e fala "lembra disso" que eu anoto.';
+      return 'O que eu lembro: ' + ks.map(function (k) {
+        if (k.indexOf('gosto:') === 0) return 'você gosta de ' + eu.fatos[k].valor;
+        if (k.indexOf('nao_gosto:') === 0) return 'você não gosta de ' + eu.fatos[k].valor;
+        if (k.indexOf('nota:') === 0 || k.indexOf('combinado:') === 0) return eu.fatos[k].valor;
+        return rotulo(k) + ' é ' + eu.fatos[k].valor;
+      }).join('; ') + '.';
+    }
+    // confirmação de apagar tudo
+    if (this.confirmarApagarTudo) {
+      this.confirmarApagarTudo = false;
+      if (/^(sim|pode|apaga|isso|confirmo)/.test(texto)) {
+        this.fatos = {}; this.salvarFatos(); this.sincronizarMemoria();
+        return ['Apaguei tudo que eu lembrava de você. Começamos do zero.', 'memoria'];
+      }
+      return ['Beleza, não apaguei nada.', 'memoria'];
+    }
+    if (/(apaga|esquece|remove|limpa) tudo|apagar (a )?memoria/.test(texto)) {
+      this.confirmarApagarTudo = true;
+      return ['Tem certeza? Isso apaga tudo que eu guardei sobre você. Fala "sim" pra confirmar.', 'memoria'];
+    }
+    if (/o que voce lembra|o que (voce )?guardou|mostra (a )?(sua )?memoria|quais fatos/.test(texto))
+      return [listar(), 'memoria'];
+    // assunto emocional: mantém o tema pra próxima pergunta
+    if (/briguei|discuti|tive uma briga/.test(texto)) {
+      this.ultimoAssunto = 'briga'; this.ultimaEmocao = 'triste';
+      return ['Poxa, sinto muito. Quer me contar o que aconteceu? Tô aqui pra ouvir, sem pressa.', 'conversa'];
+    }
+    // apagar um fato específico
+    m = original.match(/(?:esquece|apaga|remove)(?:\s+(?:o|a|que|isso|de|da memoria))?\s+(.+)/i);
+    if (m && !/tudo/.test(texto)) {
+      var alvo = normalizar(m[1].replace(/[.!?]+$/, ''));
+      var achou = Object.keys(this.fatos).filter(function (k) {
+        return normalizar(k + ' ' + eu.fatos[k].valor).indexOf(alvo) >= 0 ||
+               alvo.indexOf(normalizar(eu.fatos[k].valor)) >= 0;
+      });
+      if (achou.length) {
+        achou.forEach(function (k) { eu.apagarFato(k); });
+        return ['Esquecido: ' + achou.map(rotulo).join(', ') + '.', 'memoria'];
+      }
+      return ['Não achei isso na minha memória, então nada foi apagado.', 'memoria'];
+    }
+    // negação: nunca vira gosto
+    m = original.match(/(?:eu\s+)?(?:não|nao)\s+gosto\s+de\s+(.+)|(?:eu\s+)?odeio\s+(.+)/i);
+    if (m && original.indexOf('?') < 0) {
+      var vNao = (m[1] || m[2]).replace(/^[\s.!?]+|[\s.!?]+$/g, '');
+      this.apagarFato('gosto:' + slug(vNao));
+      if (this.obterFato('gosto') === vNao) this.apagarFato('gosto');
+      this.definirFato('nao_gosto:' + slug(vNao), vNao);
+      return ['Anotado: você não gosta de ' + vNao + '. Não vou confundir isso.', 'memoria'];
+    }
+    // pet: meu cachorro se chama Rex / qual o nome dele?
+    var pet = original.match(/(?:meu|minha)\s+(cachorro|cachorra|gato|gata|pet|peixe|passaro|pássaro)\s+se\s+chama\s+(.+)/i);
+    if (pet) {
+      var nomePet = pet[2].replace(/^[\s.!?]+|[\s.!?]+$/g, '');
+      this.definirFato(slug(pet[1]) + '_nome', nomePet);
+      this.ultimoAssunto = 'pet:' + slug(pet[1]);
+      return ['Guardado: seu ' + pet[1].toLowerCase() + ' se chama ' + nomePet + '.', 'memoria'];
+    }
+    if (/qual (e |eh )?o nome (dele|dela|do meu|da minha)|como (ele|ela) se chama/.test(texto)) {
+      var chavePet = Object.keys(this.fatos).filter(function (k) {
+        return /_nome$/.test(k) && k !== 'nome';
+      }).pop();
+      if (chavePet)
+        return ['Ele se chama ' + this.fatos[chavePet].valor + '. Tá guardado aqui.', 'memoria'];
+      return ['Você ainda não me contou o nome dele. Me fala que eu guardo.', 'incerteza'];
+    }
+    if (/do que (eu )?nao gosto/.test(texto)) {
+      var nao = Object.keys(this.fatos).filter(function (k) {
+        return k.indexOf('nao_gosto:') === 0;
+      }).map(function (k) { return eu.fatos[k].valor; });
+      return [nao.length ? 'Você não gosta de ' + nao.join(', ') + '.'
+                         : 'Você ainda não me contou do que não gosta.', 'memoria'];
+    }
+    // "lembra que..." / "guarda que..." / "anota aí:"
+    var pedido = original.match(/^(?:lembra|guarda|anota|salva)(?:\s+ai|\s+aí)?(?:\s+que|\s+disso)?[:\s]+(.+)/i);
+    if (pedido) {
+      var dentro = pedido[1].trim();
+      var sub = this.memoriaFatos(dentro, normalizar(dentro));
+      if (sub) return sub;
+      var chaveNota = /combin(amos|ado)/.test(normalizar(dentro))
+        ? 'combinado:' + slug(dentro).slice(0, 40)
+        : 'nota:' + slug(dentro).slice(0, 40);
+      this.definirFato(chaveNota, dentro.replace(/[.!?]+$/, ''));
+      return ['Guardado na memória: ' + dentro.replace(/[.!?]+$/, '') + '.', 'memoria'];
+    }
     for (i = 0; i < PADROES_PERGUNTA_FATO.length; i++) {
       if (PADROES_PERGUNTA_FATO[i][0].test(texto)) {
+        if (PADROES_PERGUNTA_FATO[i][1] === 'gosto') {
+          var gostos = Object.keys(this.fatos).filter(function (k) {
+            return k.indexOf('gosto:') === 0;
+          }).map(function (k) { return eu.fatos[k].valor; });
+          if (this.obterFato('gosto')) gostos.push(this.obterFato('gosto'));
+          if (gostos.length)
+            return ['Você gosta de ' + gostos.join(', ') + '.', 'memoria'];
+          return ['Isso você ainda não me contou. Me fala que eu guardo.', 'incerteza'];
+        }
         var valor = this.obterFato(PADROES_PERGUNTA_FATO[i][1]);
         if (valor) return [PADROES_PERGUNTA_FATO[i][2].replace('{v}', valor), 'memoria'];
         return ['Isso você ainda não me contou, Arthur. Me fala que eu guardo.', 'incerteza'];
@@ -668,7 +857,12 @@
       if (m && original.indexOf('?') < 0) {
         var v = m[1].replace(/^[\s.!?]+|[\s.!?]+$/g, '');
         if (PADROES_FATO[i][1] === 'gosto' && v.split(/\s+/).length > 4) continue;
-        var resultado = this.definirFato(PADROES_FATO[i][1], v);
+        var chaveFato = PADROES_FATO[i][1];
+        if (chaveFato === 'gosto') {
+          this.apagarFato('nao_gosto:' + slug(v));
+          chaveFato = 'gosto:' + slug(v);
+        }
+        var resultado = this.definirFato(chaveFato, v);
         if (PADROES_FATO[i][1] === 'nome') this.nome = v;
         if (resultado.contradicao)
           return ['Atualizado: antes era ' + resultado.anterior + ', agora é ' + v +
@@ -987,6 +1181,8 @@
       return { chat: function (frase) { return sessao.chat(frase); }, sessao: sessao };
     },
     preverEnsemble: preverEnsemble,
+    sessaoPrincipal: sessaoPrincipal,
+    memoriaStatus: function () { return sessaoPrincipal.memoriaRemota; },
     conhecimento: conhecimentoGlobal
   };
 
