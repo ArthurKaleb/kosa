@@ -411,7 +411,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v5.7</span>
+  <span class="versao" id="versao">v5.8</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -579,6 +579,117 @@
   }, 2100);
   atualizarMemoria();
 
+
+  // ---- Autonomia (pedido do Arthur, 29/12/2026 noite) ----
+  // Abrir programa do PC, abrir site e pesquisar no Google sob pedido
+  // dele (voz ou texto). No exe (desktop/papel-chrome) o comando entra
+  // numa fila que a casca lê no poll e executa no Windows; no navegador
+  // comum, site/pesquisa abrem em aba e programa avisa que precisa do exe.
+  // Só abre coisas: nada de fechar, apagar ou executar comando solto.
+  window.__kosaComandos = window.__kosaComandos || [];
+  function noExe() { return /[?&](desktop|papel-chrome)=1/.test(location.search); }
+  var SITES_CONHECIDOS = {
+    'youtube': 'https://www.youtube.com', 'google': 'https://www.google.com',
+    'gmail': 'https://mail.google.com', 'github': 'https://github.com',
+    'whatsapp': 'https://web.whatsapp.com', 'whatsapp web': 'https://web.whatsapp.com',
+    'instagram': 'https://www.instagram.com', 'twitch': 'https://www.twitch.tv',
+    'netflix': 'https://www.netflix.com', 'spotify': 'https://open.spotify.com',
+    'chatgpt': 'https://chatgpt.com', 'twitter': 'https://x.com', 'x': 'https://x.com',
+    'facebook': 'https://www.facebook.com', 'reddit': 'https://www.reddit.com',
+    'amazon': 'https://www.amazon.com.br', 'mercado livre': 'https://www.mercadolivre.com.br',
+    'wikipedia': 'https://pt.wikipedia.org', 'drive': 'https://drive.google.com',
+    'google drive': 'https://drive.google.com', 'maps': 'https://maps.google.com',
+    'google maps': 'https://maps.google.com', 'tradutor': 'https://translate.google.com'
+  };
+  function urlSegura(alvo) {
+    var t = String(alvo || '').trim().replace(/\s+/g, '');
+    if (!t) return '';
+    if (/^https?:\/\//i.test(t)) {
+      try { var u = new URL(t); return (u.protocol === 'http:' || u.protocol === 'https:') ? u.href : ''; }
+      catch (e) { return ''; }
+    }
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(t)) return 'https://' + t;
+    return '';
+  }
+  function enfileirarComando(tipo, alvo) {
+    window.__kosaComandos.push({ tipo: tipo, alvo: String(alvo).slice(0, 200), em: Date.now() });
+  }
+  // Executa um comando de autonomia já decidido (parser local ou Gemini).
+  // Devolve a frase de confirmação pra ela falar.
+  function executarAutonomia(tipo, alvo) {
+    alvo = String(alvo || '').trim();
+    if (!alvo) return '';
+    if (tipo === 'pesquisa') {
+      if (noExe()) enfileirarComando('pesquisa', alvo);
+      else window.open('https://www.google.com/search?q=' + encodeURIComponent(alvo), '_blank');
+      return 'Pesquisando "' + alvo + '" no Google, Kaleb.';
+    }
+    if (tipo === 'site') {
+      var chave = normalizar(alvo).replace(/^(o|a) /, '');
+      var url = SITES_CONHECIDOS[chave] || urlSegura(alvo);
+      if (!url) return 'Não reconheci esse site, Kaleb. Me fala o endereço dele.';
+      if (noExe()) enfileirarComando('site', url);
+      else window.open(url, '_blank');
+      return 'Abrindo ' + alvo.replace(/^https?:\/\//i, '') + ', Kaleb.';
+    }
+    if (tipo === 'programa') {
+      if (!noExe())
+        return 'Pra abrir programa do PC eu preciso estar no exe, Kaleb. No navegador não consigo.';
+      enfileirarComando('programa', alvo);
+      return 'Abrindo o ' + alvo + ', Kaleb.';
+    }
+    return '';
+  }
+  var NAO_PROGRAMA = ['porta','boca','olho','olhos','coracao','mente','caminho','conversa',
+    'assunto','livro','janela','mao','braco','perna','ouvido','nariz','cabeça','cabeca','jogo do'];
+  function comandoAutonomia(texto) {
+    var t = String(texto || '').trim();
+    var baixo = t.toLowerCase()
+      .replace(/^(kosa|coisa)[,!\s]+/i, '')
+      .replace(/^(por favor|pode|consegue|quero que (você|voce)|me ajuda a|faz favor de)\s+/i, '')
+      .replace(/\s+(por favor|pra mim|para mim|aí|ai)[.!?]*$/i, '')
+      .trim();
+    var m;
+    // Pesquisar no Google
+    m = baixo.match(/^(?:pesquisa|pesquisar|busca|buscar|procura|procurar)(?:\s+(?:no google|na internet))?\s+(.+?)(?:\s+no google)?[.!?]*$/i);
+    if (m && m[1].trim()) return { tipo: 'pesquisa', alvo: m[1].trim() };
+    m = baixo.match(/^google\s+(.+?)[.!?]*$/i);
+    if (m && m[1].trim()) return { tipo: 'pesquisa', alvo: m[1].trim() };
+    // Abrir site/página
+    m = baixo.match(/^(?:abre|abrir|abra)\s+(?:o\s+|a\s+)?(?:site|página|pagina)\s+(?:do\s+|da\s+|de\s+|o\s+|a\s+)?(.+?)[.!?]*$/i);
+    if (m && m[1].trim()) return { tipo: 'site', alvo: m[1].trim() };
+    // Abrir algo: site conhecido / endereço -> site; resto -> programa
+    m = baixo.match(/^(?:abre|abrir|abra|inicia|iniciar|roda|rodar|executa|executar)\s+(?:o\s+|a\s+|os\s+|as\s+)?(.+?)[.!?]*$/i);
+    if (m && m[1].trim()) {
+      var alvo = m[1].trim().replace(/\s+(pra mim|para mim|por favor)$/i, '');
+      var norm = normalizar(alvo);
+      if (!norm || norm.split(' ').length > 5) return null;
+      if (NAO_PROGRAMA.indexOf(norm) >= 0) return null;
+      if (/^(que|como|quando|onde|porque|por que)\b/.test(norm)) return null;
+      // Spotify/WhatsApp sem dizer 'site' = programa instalado (a casca
+      // cai pra versão web se não achar o app).
+      var ambiguos = { 'spotify': 1, 'whatsapp': 1, 'discord': 1, 'telegram': 1 };
+      if ((SITES_CONHECIDOS[norm] && !ambiguos[norm]) || urlSegura(alvo)) return { tipo: 'site', alvo: alvo };
+      return { tipo: 'programa', alvo: alvo };
+    }
+    return null;
+  }
+  // ---- Som do PC x voz do Arthur ----
+  // A casca do exe captura o som que sai do PC (WASAPI loopback) e
+  // publica o nível aqui. Se o PC está falando alto (vídeo, música,
+  // jogo) e chega uma transcrição que não chama a KOSA pelo nome, ela
+  // é tratada como som do computador e ignorada — assim ela não
+  // responde ao vídeo. Chamou "Kosa", ela escuta mesmo com som alto.
+  function somPcAlto() {
+    var sp = window.__kosaSomPc;
+    return !!(sp && (Date.now() - sp.em) < 2500 && sp.nivel > 0.16);
+  }
+  function ehSomDoPc(frase) {
+    if (!somPcAlto()) return false;
+    if (/\bkosa\b/.test(normalizar(frase))) return false; // chamou ela: escuta
+    return true;
+  }
+
   // ---- Modelo: API externa (padrão) x nosso modelo próprio ----
   var modoModelo = 'api'; // 'api' | 'nosso'
   // Contexto compartilhado da conversa atual (vale nos dois modelos).
@@ -626,14 +737,26 @@
       '[[MEMORIA: chave_curta = valor]] (ex.: [[MEMORIA: cachorro = Rex]], [[MEMORIA: gosto:pizza = gosta]], [[MEMORIA: nao_gosto:pizza = não gosta]]). ' +
       'Para uma anotação livre use [[NOTA: texto curto]]. Se ele corrigir um fato, use a mesma chave com o valor novo. ' +
       'Se ele pedir pra esquecer algo, use [[ESQUECER: chave]]. ' +
-      'Nunca anote senhas, chaves, códigos ou dados sensíveis. Não anote conversa passageira nem o que já está nas memórias.';
+      'Nunca anote senhas, chaves, códigos ou dados sensíveis. Não anote conversa passageira nem o que já está nas memórias. ' +
+      'Você tem autonomia no PC dele SOMENTE quando ele pedir: abrir programa, abrir site ou pesquisar no Google. ' +
+      'Nesses casos acrescente NO FIM, sem mencionar na parte falada, um marcador: [[ABRIR_PROGRAMA: nome do programa]], ' +
+      '[[ABRIR_SITE: endereco ou nome do site]] ou [[PESQUISAR: termo]]. Nunca use marcador sem ele ter pedido, ' +
+      'nunca para fechar/apagar/executar comandos — só abrir e pesquisar.';
   }
   // Extrai os marcadores de memória da resposta do Gemini, salva de
   // verdade (local + memoria_kosa via ponte) e devolve o texto limpo
   // pra falar/mostrar, sem os marcadores.
   function processarMemoriasDaResposta(texto) {
     var anotadas = [];
-    var limpo = String(texto || '').replace(/\[\[(MEMORIA|NOTA|ESQUECER):\s*([^\]]+)\]\]/gi,
+    var limpo = String(texto || '').replace(/\[\[(ABRIR_PROGRAMA|ABRIR_SITE|PESQUISAR):\s*([^\]]+)\]\]/gi,
+      function (todo, tipo, corpo) {
+        try {
+          var mapa = { ABRIR_PROGRAMA: 'programa', ABRIR_SITE: 'site', PESQUISAR: 'pesquisa' };
+          if (executarAutonomia(mapa[tipo.toUpperCase()], corpo.trim()))
+            anotadas.push('autonomia: ' + corpo.trim());
+        } catch (e) {}
+        return '';
+      }).replace(/\[\[(MEMORIA|NOTA|ESQUECER):\s*([^\]]+)\]\]/gi,
       function (todo, tipo, corpo) {
         try {
           if (window.JarvisSistema && JarvisSistema.anotarMemoria) {
@@ -711,6 +834,21 @@
       if (cmd.especial && window.Carinha && Carinha.especial) Carinha.especial(cmd.especial);
       estado.textContent = 'aguardando ordens';
       return;
+    }
+    // Autonomia: "abre o Spotify", "abre o YouTube", "pesquisa X no
+    // Google" — executa na hora, sem gastar API (Arthur, 29/12/2026).
+    var auto = comandoAutonomia(text);
+    if (auto) {
+      var confirmacao = executarAutonomia(auto.tipo, auto.alvo);
+      if (confirmacao) {
+        add(text, 'user');
+        registrarConversa('usuario', text);
+        registrarConversa('kosa', confirmacao);
+        if (window.RostoIA) RostoIA.mensagemUsuario(text);
+        responder(confirmacao, 'autonomia · ' + auto.tipo);
+        estado.textContent = 'aguardando ordens';
+        return;
+      }
     }
     if (window.RostoIA) RostoIA.mensagemUsuario(text); // IA do rosto reage à mensagem
     add(text, 'user'); // só no histórico, não aparece na tela
@@ -952,7 +1090,7 @@
   function resgatarParcial() {
     var dito = parcialAtual.trim();
     limparParcial();
-    if (dito && escutando && !falando && !ehEco(dito)) {
+    if (dito && escutando && !falando && !ehEco(dito) && !ehSomDoPc(dito)) {
       bolhaMic.classList.remove('ouvindo-fala');
       perguntar(dito);
     }
@@ -1345,7 +1483,7 @@
           transcreverGemini(reserva).then(entregarTranscricao)
             .catch(function () { estado.textContent = 'não entendi — fala de novo?'; });
         }
-        else if (dito && escutando && !falando && !ehEco(dito)) { whisper.ultimoAudio = null; perguntar(dito); }
+        else if (dito && escutando && !falando && !ehEco(dito) && !ehSomDoPc(dito)) { whisper.ultimoAudio = null; perguntar(dito); }
         else if (escutando && !falando) estado.textContent = rotuloOuvido();
         processarFilaWhisper();
       } else if (d.tipo === 'erro') {
@@ -1503,7 +1641,7 @@
       .replace(/^(cosa|coza|cossa)\b/i, 'Kosa');
     bolhaMic.classList.remove('ouvindo-fala');
     if (/^nada[.!]?$/i.test(dito)) dito = '';
-    if (dito && escutando && !ehEco(dito)) {
+    if (dito && escutando && !ehEco(dito) && !ehSomDoPc(dito)) {
       if (falando) { // não perde a frase: entrega quando ela calar
         var espera = setInterval(function () {
           if (!falando) { clearInterval(espera); if (escutando) perguntar(dito); }
@@ -1668,7 +1806,7 @@
         if (resultado.isFinal) {
           limparParcial();
           bolhaMic.classList.remove('ouvindo-fala');
-          if (texto && !falando && !ehEco(texto)) perguntar(texto);
+          if (texto && !falando && !ehEco(texto) && !ehSomDoPc(texto)) perguntar(texto);
         } else if (texto) {
           // começou a falar (mesmo baixinho): guarda o parcial pra resgatar
           // se o Chrome descartar sem gerar final
