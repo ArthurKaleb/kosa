@@ -88,10 +88,10 @@
   body.modo-papel .kosa-orbe, body.modo-desktop .kosa-orbe { display: none !important; }
   @keyframes orbe-flutua { 0%,100%{ transform: translate(-50%,-50%) translateY(0) } 50%{ transform: translate(-50%,-50%) translateY(-7px) } }
   .kosa-orbe svg { width: 100%; height: 100%; display: block; overflow: visible;
-    filter: drop-shadow(0 18px 22px rgba(0,0,0,.28)); }
+     }
   .orbe-olhos { transition: transform .45s cubic-bezier(.22,.8,.3,1); }
   .orbe-olho { fill: #fff; transition: all .28s ease; transform-origin: center; transform-box: fill-box; }
-  .orbe-feliz { fill: none; stroke: #fff; stroke-width: 11; stroke-linecap: round; opacity: 0; transition: opacity .25s ease; }
+  .orbe-feliz { fill: #fff; stroke: none; opacity: 0; transition: opacity .25s ease; }
   .kosa-orbe.feliz .orbe-olho { opacity: 0; }
   .kosa-orbe.feliz .orbe-feliz { opacity: 1; }
   .kosa-orbe.piscando .orbe-olho { transform: scaleY(.08); }
@@ -375,16 +375,12 @@
 
       <div class="kosa-orbe" id="kosa-orbe" aria-hidden="true">
         <svg viewBox="0 0 200 200">
-          <defs><radialGradient id="orbe-grad" cx="35%" cy="28%" r="80%">
-            <stop offset="0%" stop-color="#4a4a52"/><stop offset="38%" stop-color="#17171c"/><stop offset="100%" stop-color="#000"/>
-          </radialGradient></defs>
-          <circle cx="100" cy="100" r="96" fill="url(#orbe-grad)"/>
-          <ellipse cx="66" cy="46" rx="34" ry="18" fill="#fff" opacity=".20" transform="rotate(-24 66 46)"/>
+          <circle cx="100" cy="100" r="98" fill="#050505"/>
           <g class="orbe-olhos" id="orbe-olhos">
-            <ellipse class="orbe-olho" cx="70" cy="104" rx="15" ry="24"/>
-            <ellipse class="orbe-olho" cx="130" cy="104" rx="15" ry="24"/>
-            <path class="orbe-feliz" d="M52 112 Q70 88 88 112"/>
-            <path class="orbe-feliz" d="M112 112 Q130 88 148 112"/>
+            <ellipse class="orbe-olho" cx="60" cy="124" rx="23" ry="36"/>
+            <ellipse class="orbe-olho" cx="140" cy="124" rx="23" ry="36"/>
+            <path class="orbe-feliz" d="M34 132 L34 118 Q34 92 60 92 Q86 92 86 118 L86 132 Z"/>
+            <path class="orbe-feliz" d="M114 132 L114 118 Q114 92 140 92 Q166 92 166 118 L166 132 Z"/>
           </g>
         </svg>
       </div>
@@ -443,7 +439,7 @@
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v4.1</span>
+  <span class="versao" id="versao">v4.2</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -1798,7 +1794,7 @@
     setTimeout(function(){
       var t=(estado?estado.textContent:'').toLowerCase();
       if(!/processando|pensando|carregando|falando/.test(t)){
-        olharX=Math.round((Math.random()*2-1)*11);
+        olharX=Math.round((Math.random()*2-1)*17);
         olharY=Math.round((Math.random()*2-1)*5);
         aplicar();
         setTimeout(function(){ olharX=0; olharY=0; aplicar(); }, 900+Math.random()*900);
@@ -1806,6 +1802,12 @@
       olhar();
     }, 2600+Math.random()*2600);
   })();
+  document.addEventListener('mousemove', function(e){
+    var r=orbe.getBoundingClientRect(), cx=r.left+r.width/2, cy=r.top+r.height/2;
+    olharX=Math.max(-18,Math.min(18,(e.clientX-cx)/28));
+    olharY=Math.max(-9,Math.min(9,(e.clientY-cy)/42));
+    aplicar();
+  });
   // Feliz rapidinho ao clicar nela (desktop com mouse)
   orbe.style.pointerEvents='auto'; orbe.style.cursor='pointer';
   orbe.addEventListener('click', function(){
