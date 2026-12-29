@@ -1,7 +1,7 @@
 {
  "sessao": "3",
  "passo": 3948,
- "nota": "pendente",
+ "nota": "4/160",
  "config": {
   "vocab_size": 6144,
   "contexto": 256,
@@ -12,16 +12,16 @@
  },
  "arquivos": {
   "pesos-sessao3.bin": {
-   "bytes": 12720731,
-   "sha256": "22f1a601745fbd5169dba89357365a0c89faad831885a9649921ac798422091d"
+   "bytes": 12720728,
+   "sha256": "9fd35830d857f783446daaab7eae240b27578a048269ea457fac98a831b65801"
   },
   "pesos1.b64": {
    "bytes": 8480488,
-   "sha256": "8c3f6bd9e81fc68685c77f392753c58f0de6e8f1336efb4f22822f6afb629653"
+   "sha256": "0c96f95ab77917932c06c722a938964f347b4e6c5105c590a39c44301cb04cea"
   },
   "pesos2.b64": {
    "bytes": 8480488,
-   "sha256": "7b63f1de39d72ff166cb26fca00040bd6df0725257837030f48ee3e64b1682ac"
+   "sha256": "c74e461dc9aaa1e6993624a81cec09bfef6d001eb3507b5182d3f7143f5a68b3"
   },
   "tokenizer.json": {
    "bytes": 143124,
