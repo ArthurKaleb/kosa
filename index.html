@@ -377,10 +377,10 @@
         <svg viewBox="0 0 200 200">
           <circle cx="100" cy="100" r="98" fill="#050505"/>
           <g class="orbe-olhos" id="orbe-olhos">
-            <ellipse class="orbe-olho" cx="60" cy="124" rx="23" ry="36"/>
-            <ellipse class="orbe-olho" cx="140" cy="124" rx="23" ry="36"/>
-            <path class="orbe-feliz" d="M34 132 L34 118 Q34 92 60 92 Q86 92 86 118 L86 132 Z"/>
-            <path class="orbe-feliz" d="M114 132 L114 118 Q114 92 140 92 Q166 92 166 118 L166 132 Z"/>
+            <rect class="orbe-olho" x="42" y="76" width="49" height="70" rx="18" ry="22"/>
+            <rect class="orbe-olho" x="109" y="76" width="49" height="70" rx="18" ry="22"/>
+            <path class="orbe-feliz" d="M42 146 L42 118 Q42 82 66.5 82 Q91 82 91 118 L91 146 Z"/>
+            <path class="orbe-feliz" d="M109 146 L109 118 Q109 82 133.5 82 Q158 82 158 118 L158 146 Z"/>
           </g>
         </svg>
       </div>
@@ -439,7 +439,7 @@
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v4.2</span>
+  <span class="versao" id="versao">v4.3</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
