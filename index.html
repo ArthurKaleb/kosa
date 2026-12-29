@@ -411,7 +411,7 @@
   if (/[?&]desktop=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v5.0</span>
+  <span class="versao" id="versao">v5.1</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -1205,7 +1205,7 @@
   var whisper = { worker: null, pronto: false, carregando: false, falhou: false,
     ctx: null, stream: null, no: null, fila: [], transcrevendo: false,
     gravando: false, trechos: [], pre: [], silencio: 0, ruido: 0.004, inicio: 0,
-    geminiFalhou: false };
+    geminiFalhou: false, geminiFalhas: 0 };
   function rotuloOuvido() {
     return (chaveApi() && !whisper.geminiFalhou)
       ? 'escutando (Google/Gemini)'
@@ -1225,7 +1225,7 @@
     estado.textContent = chaveApi()
       ? 'escutando (Google/Gemini)'
       : 'sem chave Gemini — ouvido reserva Whisper local (1ª vez baixa ~80 MB)…';
-    if (!chaveApi()) carregarWorkerWhisper();
+    setTimeout(carregarWorkerWhisper, 4000); // reserva pré-carregada em 2º plano
     navigator.mediaDevices.getUserMedia({ audio: {
       echoCancellation: true, noiseSuppression: false,
       autoGainControl: true, channelCount: 1 } })
@@ -1309,12 +1309,12 @@
     whisper.trechos.push(new Float32Array(amostras));
     if (rms < Math.max(0.008, whisper.ruido * 2)) whisper.silencio += dur; else whisper.silencio = 0;
     var total = (Date.now() - whisper.inicio) / 1000;
-    if ((whisper.silencio > 0.9 && total > 0.5) || total > 15) {
+    if ((whisper.silencio > 0.55 && total > 0.4) || total > 15) {
       var audio = juntarEDiminuir(whisper.trechos, taxa);
       whisper.gravando = false; whisper.trechos = []; whisper.silencio = 0;
       if (audio.length > 6400) { // >0,4s a 16 kHz
         whisper.fila.push(audio);
-        estado.textContent = 'entendendo…';
+        estado.textContent = 'ouvi você — transcrevendo…';
         processarFilaWhisper();
       } else bolhaMic.classList.remove('ouvindo-fala');
     }
@@ -1334,7 +1334,12 @@
       for (j = ini; j < fim && j < n; j++) acc += tudo[j];
       saida[i] = Math.max(-1, Math.min(1, acc / (fim - ini) * ganho));
     }
-    return saida;
+    // apara silêncio das pontas (menos bytes, transcrição mais rápida)
+    var lim = 0.02, a0 = 0, a1 = m;
+    while (a0 < m && Math.abs(saida[a0]) < lim) a0++;
+    while (a1 > a0 && Math.abs(saida[a1 - 1]) < lim) a1--;
+    a0 = Math.max(0, a0 - 1600); a1 = Math.min(m, a1 + 1600); // 0,1s de margem
+    return saida.subarray(a0, a1);
   }
   function audioParaWavBase64(audio) { // Float32 16 kHz -> WAV PCM16 mono
     var n = audio.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
@@ -1354,9 +1359,12 @@
     return btoa(bin);
   }
   function transcreverGemini(audio) {
-    var modelos = ['gemini-2.5-flash', 'gemini-flash-latest'];
+    var modelos = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
     function tentar(i) {
+      var ctrl = ('AbortController' in window) ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 8000) : null;
       return fetch('https://generativelanguage.googleapis.com/v1beta/models/' + modelos[i] + ':generateContent', {
+        signal: ctrl ? ctrl.signal : undefined,
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chaveApi() },
         body: JSON.stringify({
@@ -1369,11 +1377,16 @@
           generationConfig: { temperature: 0, maxOutputTokens: 200 }
         })
       }).then(function (r) {
+        if (timer) clearTimeout(timer);
         if (!r.ok) {
-          if (r.status === 404 && i + 1 < modelos.length) return tentar(i + 1);
+          if ((r.status === 404 || r.status === 429 || r.status >= 500) && i + 1 < modelos.length) return tentar(i + 1);
           throw new Error('Gemini ' + r.status);
         }
         return r.json();
+      }).catch(function (e) {
+        if (timer) clearTimeout(timer);
+        if (i + 1 < modelos.length && !/^Gemini 4(00|01|03)/.test(e.message || '')) return tentar(i + 1);
+        throw e;
       }).then(function (j) {
         var t = j && j.candidates && j.candidates[0] && j.candidates[0].content &&
           j.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('').trim();
@@ -1387,8 +1400,15 @@
       .replace(/^(cosa|coza|cossa)\b/i, 'Kosa');
     bolhaMic.classList.remove('ouvindo-fala');
     if (/^nada[.!]?$/i.test(dito)) dito = '';
-    if (dito && escutando && !falando && !ehEco(dito)) perguntar(dito);
-    else if (escutando && !falando) estado.textContent = rotuloOuvido();
+    if (dito && escutando && !ehEco(dito)) {
+      if (falando) { // não perde a frase: entrega quando ela calar
+        var espera = setInterval(function () {
+          if (!falando) { clearInterval(espera); if (escutando) perguntar(dito); }
+        }, 300);
+        setTimeout(function () { clearInterval(espera); }, 20000);
+      } else perguntar(dito);
+    } else if (escutando && !falando)
+      estado.textContent = dito ? rotuloOuvido() : 'não entendi — fala de novo?';
   }
   function processarFilaWhisper() {
     if (whisper.transcrevendo || !whisper.fila.length) return;
@@ -1397,13 +1417,17 @@
       var audioG = whisper.fila.shift();
       estado.textContent = 'entendendo (Google/Gemini)…';
       transcreverGemini(audioG).then(function (t) {
-        whisper.transcrevendo = false;
+        whisper.transcrevendo = false; whisper.geminiFalhas = 0;
         entregarTranscricao(t);
         processarFilaWhisper();
       }).catch(function (e) {
         whisper.transcrevendo = false;
-        whisper.geminiFalhou = true;
-        estado.textContent = 'Gemini falhou (' + e.message + ') — ouvido reserva Whisper local';
+        whisper.geminiFalhas++;
+        if (whisper.geminiFalhas >= 2) {
+          whisper.geminiFalhou = true;
+          setTimeout(function () { whisper.geminiFalhou = false; whisper.geminiFalhas = 0; }, 60000);
+        }
+        estado.textContent = 'Gemini demorou/falhou — transcrevendo no ouvido reserva…';
         whisper.fila.unshift(audioG); // mesma frase vai pra reserva
         carregarWorkerWhisper();
         processarFilaWhisper();
