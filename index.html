@@ -409,7 +409,7 @@
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v4.6</span>
+  <span class="versao" id="versao">v4.7</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -505,6 +505,7 @@
     passo();
   }
   function responder(texto, meta, acao) {
+    if (window.RostoIA) RostoIA.respostaKosa(texto); // IA do rosto reage à resposta
     add(texto, 'bot', meta);
     mostrarEmLinha(texto);
     if (acao && typeof executarAcaoVoz === 'function' && executarAcaoVoz(acao)) return;
@@ -646,6 +647,7 @@
     });
   }
   function perguntar(text) {
+    if (window.RostoIA) RostoIA.mensagemUsuario(text); // IA do rosto reage à mensagem
     add(text, 'user'); // só no histórico, não aparece na tela
     estado.textContent = 'processando';
     var feito = function () { estado.textContent = 'aguardando ordens'; };
@@ -1728,6 +1730,7 @@
   })();
 </script>
 
+<script src="IA/emocao.js"></script>
 <script src="IA/rosto.js"></script>
 </body>
 </html>

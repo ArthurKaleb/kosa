@@ -51,3 +51,18 @@ Parada, ela olha pros lados, pisca (às vezes duplo), fica
 curiosa/feliz/focada e dorme depois de 75 segundos sem interação.
 Segue o mouse; clicar faz feliz — clicar muito rápido deixa brava.
 Respeita `prefers-reduced-motion`.
+
+## IA de emoção — `emocao.js`
+
+Pedido do Arthur (29/12/2026): o rosto reage **de acordo com a
+mensagem**. `emocao.js` é a IA própria disso — sem API, roda no
+navegador: analisador de emoção/intenção em português com léxicos
+ponderados, frases, negação ("não estou triste" ≠ triste),
+intensificadores ("muito"), pontuação, emoji e tipo de pedido
+(conta → focado, "por que" → curioso, "o que você acha" → pensando).
+
+O site chama `RostoIA.mensagemUsuario(texto)` ao receber a mensagem
+e `RostoIA.respostaKosa(texto)` ao responder; a IA escolhe expressão,
+intensidade e duração e manda pro `Carinha.expressao`. Empatia:
+usuário triste → rosto triste; usuário bravo → rosto focado (ela não
+fica brava de volta). Só no navegador, como o resto da pasta.
