@@ -217,6 +217,12 @@
     letter-spacing: .22em; text-transform: uppercase; padding: 4px 2px; transition: opacity .2s, color .2s; }
   .botao-chave:hover, .botao-chave:focus-visible { opacity: 1; color: var(--tinta); }
   .botao-chave.ligada { opacity: .55; }
+  .link-modelo { position: fixed; left: 150px; bottom: 20px; z-index: 30; color: var(--suave);
+    opacity: .35; font-size: 11px; letter-spacing: .22em; text-transform: uppercase;
+    padding: 4px 2px; text-decoration: none; transition: opacity .2s, color .2s; }
+  .link-modelo:hover, .link-modelo:focus-visible { opacity: 1; color: var(--tinta); }
+  body.modo-papel .link-modelo { display: none !important; }
+
   .painel-chave { position: fixed; left: 30px; bottom: 52px; z-index: 61; display: none;
     flex-direction: column; gap: 10px; width: min(320px, calc(100vw - 60px)); }
   .painel-chave.aberto { display: flex; }
@@ -302,6 +308,7 @@
     .botao-flutuar { display: none; }
     .tres-pontos { right: 6px; top: calc(29% + 150px); padding: 14px; }
     .versao { left: 16px; bottom: calc(30px + env(safe-area-inset-bottom)); }
+    .link-modelo { left: 122px; bottom: calc(16px + env(safe-area-inset-bottom)); padding: 14px 8px; }
     .botao-chave { left: 58px; bottom: calc(16px + env(safe-area-inset-bottom));
       padding: 14px 10px; opacity: .55; }
     .painel-chave { left: 16px; right: 16px; width: auto;
@@ -390,8 +397,9 @@
 <script>
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
-<div class="versao" id="versao">v3.0</div>
+<div class="versao" id="versao">v3.1</div>
 <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
+<a class="link-modelo" href="modelo.html" title="Testar o modelo próprio da KOSA (experimental)">modelo</a>
 <div class="painel-chave" id="painel-chave">
   <label for="campo-chave">Chave da memória</label>
   <input id="campo-chave" type="password" autocomplete="off" placeholder="cola a chave aqui">

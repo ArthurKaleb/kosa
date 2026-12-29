@@ -1,0 +1,36 @@
+{
+ "sessao": "2",
+ "passo": 2623,
+ "nota": "7/160",
+ "config": {
+  "vocab_size": 6144,
+  "contexto": 256,
+  "d_model": 320,
+  "n_camadas": 8,
+  "n_cabecas": 8,
+  "d_mlp": 1280
+ },
+ "arquivos": {
+  "pesos-sessao2.bin": {
+   "bytes": 12722469,
+   "sha256": "d45873abc12d7d8cb75596e9e9dcc1aa104fdfb0ae34668c208c486dc85a762a"
+  },
+  "pesos1.b64": {
+   "bytes": 8481648,
+   "sha256": "0c720e8348c66bde2c3b949ee35f41923df1828b269ec3cdb90d9ca728e2d42f"
+  },
+  "pesos2.b64": {
+   "bytes": 8481648,
+   "sha256": "e71eb69b5a6d1b611df4c6e8e1d9b7079b1a465a99fb86d03a28fa77c7532ee0"
+  },
+  "tokenizer.json": {
+   "bytes": 143124,
+   "sha256": "af2369da2b121e460e5cbdfad5cbbcaedb71d8545dcd5d0fc06925cc7dd8c4fd"
+  },
+  "paridade.json": {
+   "bytes": 795,
+   "sha256": "2768e39e024786fa3f2b684d5f4ab9e6f75c05bc9cbf0c2dab4b9d8f59113bff"
+  }
+ },
+ "formato": "header JSON + int8 por linha (escalas no header) + f32; matrizes transpostas (linha=saída)"
+}
