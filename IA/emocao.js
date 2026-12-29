@@ -150,7 +150,7 @@
     Object.keys(pontos).forEach(function (k) {
       if (pontos[k] > maior) { maior = pontos[k]; melhor = k; }
     });
-    if (maior < 1.2) melhor = papel === 'usuario' ? 'ouvindo' : 'neutro';
+    if (maior < 0.9) melhor = papel === 'usuario' ? 'ouvindo' : 'neutro';
 
     var intensidade = Math.max(0.15, Math.min(1, maior / 6));
     var palavras = bruto.trim().split(/\s+/).filter(Boolean).length;
@@ -162,6 +162,8 @@
 
   function reagir(texto, papel) {
     var r = analisar(texto, papel);
+    // resposta neutra não apaga a emoção do assunto que o usuário trouxe
+    if (papel === 'kosa' && (r.expressao === 'neutro' || r.expressao === 'ouvindo')) return r;
     if (typeof window !== 'undefined' && window.Carinha && window.Carinha.expressao) {
       window.Carinha.expressao(r.expressao, r.duracao);
     }

@@ -133,7 +133,7 @@
     if (envelopes.has(audio) || !/^blob:/.test(audio.src)) return;
     envelopes.set(audio, null);
     fetch(audio.src).then(function (r) { return r.arrayBuffer(); })
-      .then(function (buf) { return new OfflineAudioContext(1, 1, 22050).decodeAudioData(buf); })
+      .then(function (buf) { return new (window.AudioContext || window.webkitAudioContext)().decodeAudioData(buf); })
       .then(function (dec) {
         var canal = dec.getChannelData(0), passo = Math.floor(dec.sampleRate * .03), env = [], pico = 0;
         for (var i = 0; i < canal.length; i += passo) {
@@ -172,6 +172,7 @@
   function quadro(agora){
     var dt = Math.min(.05, (agora - antes) / 1000); antes = agora;
     var base = doEstado(), falando = base === 'falando';
+    if (temp && audioFalando && !audioFalando.paused) tempAte = Math.max(tempAte, agora + 900);
     if (temp && agora > tempAte) temp = null;
     if (ocioso && agora > ociosoAte) ocioso = null;
     var nome = temp || (falando ? 'neutro' : base);
@@ -226,14 +227,14 @@
     var fase = (agora - piscaEm) / 190;
     var fecha = fase > 0 && fase < 1 ? Math.pow(Math.sin(Math.PI * fase), 1.6) : 0;
     var seg = agora / 1000;
-    var alvo = falando && !calmo ? alvoFala() : 0;
+    var alvo = !calmo ? alvoFala() : 0; // pulso direto do áudio, sem depender do texto de estado
     nivelFala += (alvo - nivelFala) * (1 - Math.exp(-dt * (alvo > nivelFala ? 26 : 9)));
     var fala = nivelFala;
     // o corpinho pulsa junto: sobe, cresce um tiquinho e balança no ritmo
     var svg = orbe.querySelector('svg');
     if (svg) svg.style.transform = fala > .015
-      ? 'translateY(' + (-4.5 * fala).toFixed(2) + 'px) scale(' + (1 + .045 * fala).toFixed(4) +
-        ') rotate(' + (Math.sin(agora / 170) * fala * 1.3).toFixed(2) + 'deg)'
+      ? 'translateY(' + (-9 * fala).toFixed(2) + 'px) scale(' + (1 + .09 * fala).toFixed(4) +
+        ') rotate(' + (Math.sin(agora / 170) * fala * 2.4).toFixed(2) + 'deg)'
       : '';
     var respira = calmo ? 0 : Math.sin(seg * 1.7);
 
