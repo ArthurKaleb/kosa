@@ -196,7 +196,8 @@
   .nivel-mic.ativo { opacity: 1; }
   .nivel-mic i { display: block; height: 100%; width: 0%; border-radius: 99px;
     background: var(--tinta); transition: width .07s linear; }
-  body.modo-papel .nivel-mic { display: none !important; }
+  body.modo-papel .nivel-mic, body.modo-desktop .nivel-mic,
+  body.modo-desktop .bolha-mic, body.modo-desktop .botao-flutuar { display: none !important; }
   @keyframes onda {
     0% { transform: scale(.85); opacity: 1; }
     100% { transform: scale(1.25); opacity: 0; }
@@ -407,9 +408,10 @@
 </div>
 <script>
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
+  if (/[?&]desktop=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v4.9</span>
+  <span class="versao" id="versao">v5.0</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
