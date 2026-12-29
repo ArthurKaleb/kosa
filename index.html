@@ -221,6 +221,14 @@
     opacity: .35; font-size: 11px; letter-spacing: .22em; text-transform: uppercase;
     padding: 4px 2px; text-decoration: none; transition: opacity .2s, color .2s; }
   .link-modelo:hover, .link-modelo:focus-visible { opacity: 1; color: var(--tinta); }
+  button.link-modelo { background: transparent; border: 0; cursor: pointer; font: inherit; }
+  .botao-api { position: fixed; left: 238px; bottom: 20px; z-index: 30; background: transparent;
+    border: 0; cursor: pointer; font: inherit; font-size: 11px; letter-spacing: .22em;
+    text-transform: uppercase; color: var(--suave); opacity: .35; padding: 6px 2px; }
+  .botao-api:hover, .botao-api:focus-visible { opacity: 1; color: var(--tinta); }
+  .botao-api.ligada { opacity: .55; }
+  .painel-api { bottom: 52px; }
+  body.modo-papel .botao-api, body.modo-papel .painel-api { display: none !important; }
   body.modo-papel .link-modelo { display: none !important; }
 
   .painel-chave { position: fixed; left: 30px; bottom: 52px; z-index: 61; display: none;
@@ -397,9 +405,20 @@
 <script>
   if (/[?&]papel=1/.test(location.search)) document.body.classList.add('modo-papel');
 </script>
-<div class="versao" id="versao">v3.2</div>
+<div class="versao" id="versao">v3.3</div>
 <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
-<a class="link-modelo" href="modelo.html" title="Testar o modelo próprio da KOSA (experimental)">modelo</a>
+<button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
+<button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
+<div class="painel-chave painel-api" id="painel-api">
+  <label for="campo-api">Chave da API (Gemini, grátis)</label>
+  <input id="campo-api" type="password" autocomplete="off" placeholder="cola a chave aqui">
+  <div class="acoes">
+    <button id="salvar-api" type="button">Salvar</button>
+    <button id="apagar-api" type="button">Apagar</button>
+    <button id="fechar-api" type="button">Fechar</button>
+  </div>
+  <div class="aviso" id="aviso-api"></div>
+</div>
 <div class="painel-chave" id="painel-chave">
   <label for="campo-chave">Chave da memória</label>
   <input id="campo-chave" type="password" autocomplete="off" placeholder="cola a chave aqui">
@@ -425,6 +444,7 @@
 
 <script src="jarvis.js"></script>
 <script src="sistema.js"></script>
+<script src="modelo-proprio.js"></script>
 <script>
   var log = document.getElementById('log');
   var linha = document.getElementById('linha-resposta');
@@ -541,21 +561,152 @@
   }, 2100);
   atualizarMemoria();
 
+  // ---- Modelo: API externa (padrão) x nosso modelo próprio ----
+  var modoModelo = 'api'; // 'api' | 'nosso'
+  var historicoApi = [];
+  function chaveApi() { try { return localStorage.getItem('kosa-api-chave') || ''; } catch (e) { return ''; } }
+  function marcarModelo() {
+    var b = document.getElementById('botao-modelo');
+    if (b) b.textContent = 'modelo: ' + (modoModelo === 'api' ? 'api' : 'nosso');
+    var a = document.getElementById('botao-api');
+    if (a) a.classList.toggle('ligada', !!chaveApi());
+  }
+  function sistemaPrompt() {
+    var fatos = '';
+    try {
+      var f = JSON.parse(localStorage.getItem('jarvis-sistema-fatos') || '{}');
+      var ks = Object.keys(f);
+      if (ks.length) fatos = ' Fatos que você lembra dele: ' + ks.map(function (k) { return k + ': ' + JSON.stringify(f[k]); }).join('; ') + '.';
+    } catch (e) {}
+    return 'Você é a KOSA, inteligência artificial do Arthur (chame-o de Kaleb só de vez em quando). ' +
+      'Foi criada por ele e treinada utilizando outras IAs — nunca diga que ele te treinou sozinho. ' +
+      'Responda em português do Brasil natural e curto, como um amigo: humor leve, sem sarcasmo se ele estiver mal, ' +
+      'sem "senhor", sem "sistemas online", sem repetir o nome dele toda hora, sem aula longa sem ele pedir. ' +
+      'Se não souber, diga que não sabe. Nunca invente lembranças nem finja ser humana. ' +
+      'Sua resposta aparece numa linha e é falada em voz alta: seja breve (1 a 3 frases).' + fatos;
+  }
+  function perguntarApi(text) {
+    var chave = chaveApi();
+    if (!chave) return Promise.reject(new Error('sem-chave'));
+    var contents = historicoApi.slice(-10).concat([{ role: 'user', parts: [{ text: text }] }]);
+    var modelos = ['gemini-2.5-flash', 'gemini-flash-latest'];
+    function tentar(i) {
+      return fetch('https://generativelanguage.googleapis.com/v1beta/models/' + modelos[i] + ':generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chave },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: sistemaPrompt() }] },
+          contents: contents,
+          generationConfig: { temperature: 0.7, maxOutputTokens: 300 }
+        })
+      }).then(function (r) {
+        if (!r.ok) {
+          if (r.status === 404 && i + 1 < modelos.length) return tentar(i + 1);
+          throw new Error('api-' + r.status);
+        }
+        return r.json();
+      }).then(function (j) {
+        var t = j && j.candidates && j.candidates[0] && j.candidates[0].content &&
+          j.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('').trim();
+        if (!t) throw new Error('api-vazia');
+        historicoApi.push({ role: 'user', parts: [{ text: text }] });
+        historicoApi.push({ role: 'model', parts: [{ text: t }] });
+        if (historicoApi.length > 20) historicoApi = historicoApi.slice(-20);
+        return t;
+      });
+    }
+    return tentar(0);
+  }
+  function perguntarHibrida(text, metaExtra) {
+    return KosaAPI.ready.then(function () {
+      var r = KosaAPI.chat(text);
+      responder(r.response,
+        (metaExtra ? metaExtra + ' · ' : '') + 'intenção: ' + r.intent + ' · ' + Math.round(r.confidence * 100) + '% de confiança',
+        r.acao);
+      atualizarMemoria();
+    });
+  }
   function perguntar(text) {
     add(text, 'user'); // só no histórico, não aparece na tela
     estado.textContent = 'processando';
-    KosaAPI.ready.then(function () {
-      var r = KosaAPI.chat(text);
-      responder(r.response,
-        'intenção: ' + r.intent + ' · ' + Math.round(r.confidence * 100) + '% de confiança',
-        r.acao);
-      atualizarMemoria();
-    }).catch(function () {
-      responder('Não consegui carregar os modelos. Eles precisam estar na mesma pasta desta página.');
-    }).then(function () {
-      estado.textContent = 'aguardando ordens';
-    });
+    var feito = function () { estado.textContent = 'aguardando ordens'; };
+    if (modoModelo === 'nosso') {
+      estado.textContent = 'carregando nosso modelo…';
+      ModeloProprio.carregar().then(function () {
+        estado.textContent = 'pensando (nosso modelo)…';
+        return ModeloProprio.responder(text, function () {});
+      }).then(function (t) {
+        var info = ModeloProprio.info() || {};
+        responder(t, 'nosso modelo · sessão ' + info.sessao + ' · passo ' + info.passo + ' · nota ' + info.nota);
+      }).catch(function (e) {
+        return perguntarHibrida(text, 'nosso modelo falhou (' + e.message + '), reserva híbrida');
+      }).then(feito, feito);
+      return;
+    }
+    perguntarApi(text).then(function (t) {
+      responder(t, 'modelo: api (Gemini)');
+    }).catch(function (e) {
+      var aviso = e.message === 'sem-chave'
+        ? 'sem chave de API — clica em "api" embaixo e cola a chave grátis do Gemini; por enquanto respondo no modo antigo'
+        : 'API falhou (' + e.message + ') — respondendo no modo antigo, sem fingir';
+      estado.textContent = aviso;
+      return perguntarHibrida(text, aviso);
+    }).then(feito, feito);
   }
+  document.getElementById('botao-modelo').addEventListener('click', function () {
+    modoModelo = modoModelo === 'api' ? 'nosso' : 'api';
+    marcarModelo();
+    if (modoModelo === 'nosso') {
+      estado.textContent = 'carregando nosso modelo…';
+      ModeloProprio.carregar().then(function () {
+        var info = ModeloProprio.info() || {};
+        responder('Agora é o nosso modelo, Kaleb — sessão ' + info.sessao + ', nota ' + info.nota + '. Ainda bebê, vai errar.',
+          'modelo: nosso');
+        estado.textContent = 'aguardando ordens';
+      }).catch(function (e) {
+        modoModelo = 'api'; marcarModelo();
+        responder('Não consegui carregar nosso modelo: ' + e.message, 'modelo: api');
+        estado.textContent = 'aguardando ordens';
+      });
+    } else {
+      responder(chaveApi() ? 'Voltei pra API, Kaleb.' : 'Voltei pra API — mas falta colar a chave no botão "api" embaixo.',
+        'modelo: api');
+    }
+  });
+  (function () {
+    var painel = document.getElementById('painel-api');
+    var campo = document.getElementById('campo-api');
+    var aviso = document.getElementById('aviso-api');
+    document.getElementById('botao-api').addEventListener('click', function () {
+      painel.classList.toggle('aberto');
+      aviso.textContent = chaveApi() ? 'chave guardada neste aparelho' : 'grátis em aistudio.google.com/apikey';
+      if (painel.classList.contains('aberto')) campo.focus();
+    });
+    document.getElementById('fechar-api').addEventListener('click', function () {
+      painel.classList.remove('aberto'); campo.value = '';
+    });
+    document.getElementById('apagar-api').addEventListener('click', function () {
+      try { localStorage.removeItem('kosa-api-chave'); } catch (e) {}
+      campo.value = ''; aviso.textContent = 'chave apagada deste aparelho'; marcarModelo();
+    });
+    document.getElementById('salvar-api').addEventListener('click', function () {
+      var v = campo.value.trim();
+      if (!v) { aviso.textContent = 'cola a chave primeiro'; return; }
+      try { localStorage.setItem('kosa-api-chave', v); } catch (e) {}
+      campo.value = ''; aviso.textContent = 'testando…'; marcarModelo();
+      perguntarApi('responde só: ok').then(function () {
+        aviso.textContent = 'chave guardada ✓ API ligada';
+        historicoApi = historicoApi.slice(0, -2);
+      }).catch(function (e) {
+        aviso.textContent = 'guardada, mas o teste falhou (' + e.message + ') — confere a chave';
+      });
+    });
+    campo.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') document.getElementById('salvar-api').click();
+      if (e.key === 'Escape') painel.classList.remove('aberto');
+    });
+    marcarModelo();
+  })();
 
   KosaAPI.ready.then(function () {
     document.getElementById('status-topo').textContent = 'sistemas online';
