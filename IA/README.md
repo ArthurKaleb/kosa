@@ -41,9 +41,9 @@ O módulo lê o texto de `#estado` do site e reage sozinho:
 
 | Estado no site | Expressão |
 |---|---|
-| falando | neutro animado (balança falando) |
+| falando | pulsa no ritmo real da voz (envelope do áudio da Faber; ritmo de sílaba na voz reserva) |
 | escutando / ouvindo você | ouvindo |
-| processando / pensando / carregando / entendendo | pensando |
+| processando / pensando / carregando / entendendo | pensando: fecha o olho serena e depois abre olhando pra cima |
 | falhou / indisponível / offline | triste |
 | mutado | sono |
 
