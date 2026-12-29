@@ -411,7 +411,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v5.9</span>
+  <span class="versao" id="versao">v6.0</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -517,6 +517,7 @@
     return true;
   };
   function responder(texto, meta, acao) {
+    window.__kosaUltimaRespostaEm = Date.now(); // follow-up sem wake word: 30s
     if (window.RostoIA) RostoIA.respostaKosa(texto); // IA do rosto reage à resposta
     add(texto, 'bot', meta);
     mostrarEmLinha(texto);
@@ -585,7 +586,8 @@
   // dele (voz ou texto). No exe (desktop/papel-chrome) o comando entra
   // numa fila que a casca lê no poll e executa no Windows; no navegador
   // comum, site/pesquisa abrem em aba e programa avisa que precisa do exe.
-  // Só abre coisas: nada de fechar, apagar ou executar comando solto.
+  // Abrir é direto; fechar/minimizar/volume/brilho/mouse/print
+  // ficam no bloco JARVIS abaixo (fechar pede confirmação).
   window.__kosaComandos = window.__kosaComandos || [];
   function noExe() { return /[?&](desktop|papel-chrome)=1/.test(location.search); }
   var SITES_CONHECIDOS = {
@@ -674,6 +676,798 @@
     }
     return null;
   }
+  // ---- JARVIS lado site (v6.0, pedido do Arthur 29/12/2026 noite) ----
+  // Comandos locais ANTES da API: fechar/minimizar programa, volume,
+  // brilho, mouse e print vão pra fila window.__kosaComandos (a casca
+  // do exe executa no Windows; sem exe ela avisa honesto, não finge).
+  // Clima (Open-Meteo, sem chave), notícias (RSS público via proxy
+  // CORS), hora em cidade, lembretes (localStorage), rotina de bom
+  // dia e reconhecimento de voz por aproximação (tom/energia, sem
+  // bloquear nada) rodam aqui no site mesmo.
+  // Contrato com a casca: {tipo, alvo, valor?, em} com tipo em
+  // 'fechar'|'minimizar'|'volume'|'brilho'|'mouse'|'print'.
+  // volume/brilho: alvo 'aumentar'|'diminuir'|'mudo'|'desmutar' ou
+  // número em texto ('50'), com valor numérico quando é porcentagem.
+  // mouse: alvo 'centro'|'canto-superior-esquerdo'|'canto-superior-
+  // direito'|'canto-inferior-esquerdo'|'canto-inferior-direito'|
+  // 'esquerda'|'direita'|'cima'|'baixo'|'clicar'|'clique-duplo'|
+  // 'clique-direito'. print: alvo = pergunta dele; a casca devolve em
+  // window.__kosaPrint (base64, dataURL ou {base64, mime, em}) e o
+  // site manda pro Gemini visão comentar.
+  // === JARVIS-PARSER-INICIO (puro, testável no Node) ===
+  function limparJarvis(t) {
+    return String(t || '').toLowerCase().normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9 :%.,]/g, ' ')
+      .replace(/,\s/g, ' ').replace(/,$/, '')
+      .replace(/\s+/g, ' ').trim()
+      .replace(/^(kosa|coisa)[ ,]+/, '')
+      .replace(/^(por favor|pode|consegue|quero que voce|me ajuda a|faz favor de)\s+/, '')
+      .replace(/[.,\s]+(por favor|pra mim|para mim|ai)$/, '')
+      .replace(/[.!?,]+$/, '').trim();
+  }
+  var NUMEROS_JARVIS = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4,
+    cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12,
+    treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16,
+    dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20, trinta: 30,
+    quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80,
+    noventa: 90, cem: 100, cento: 100, meio: 0.5, meia: 0.5 };
+  var RE_NUM_JARVIS = '(\\d+(?:[.,]\\d+)?|(?:vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa)(?: e (?:um|dois|tres|quatro|cinco|seis|sete|oito|nove))?|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|meio|meia)';
+  function converterNumeroJarvis(s) {
+    s = String(s || '').trim();
+    if (/^\d/.test(s)) return parseFloat(s.replace(',', '.'));
+    var partes = s.split(' e ');
+    var total = 0;
+    for (var i = 0; i < partes.length; i++) {
+      if (!(partes[i] in NUMEROS_JARVIS)) return NaN;
+      total += NUMEROS_JARVIS[partes[i]];
+    }
+    return total;
+  }
+  function limparAlvoJarvis(alvo) {
+    return String(alvo || '').trim()
+      .replace(/^(o|a|os|as|um|uma)\s+/, '')
+      .replace(/^(programa|aplicativo|app)\s+(o\s+|a\s+)?/, '')
+      .replace(/\s+(agora|pra mim|para mim|por favor)$/, '').trim();
+  }
+  var NAO_FECHAR = ['boca', 'porta', 'olho', 'olhos', 'conversa', 'assunto',
+    'livro', 'mao', 'braco', 'perna', 'ouvido', 'nariz', 'cabeca', 'mente',
+    'coracao', 'caminho'];
+  // Parser local: devolve {tipo, ...} ou null (null = conversa normal).
+  function comandoJarvis(texto, agoraMs) {
+    var t = limparJarvis(texto);
+    if (!t) return null;
+    var agora = agoraMs || Date.now();
+    var m;
+    // Bom dia / boa tarde (só a saudação, ou saudação + kosa)
+    if (/^(bom dia|boa tarde)( kosa)?$/.test(t)) return { tipo: 'bom-dia' };
+    // Voz: calibrar / quem está falando (aproximação honesta)
+    if (/^(essa e (a )?minha voz|grava (a )?minha voz|aprende (a )?minha voz|calibra (a )?minha voz|reconhece (a )?minha voz agora)$/.test(t))
+      return { tipo: 'voz-calibrar' };
+    if (/^(quem (esta|ta) falando|quem e que (esta|ta) falando|reconhece (a )?minha voz|essa voz e minha|voce sabe quem (esta|ta) falando|voce reconhece minha voz)$/.test(t))
+      return { tipo: 'voz-quem' };
+    // Lembretes: listar / cancelar (antes de criar)
+    if (/^(meus lembretes|quais (sao )?(os )?meus lembretes|lista (os |meus )?lembretes|tem algum lembrete|o que voce tem pra me lembrar)$/.test(t))
+      return { tipo: 'lembrete-listar' };
+    m = t.match(/^(?:cancela|cancelar|apaga|apagar|remove|remover|exclui|excluir)\s+(?:o\s+|a\s+)?(todos os lembretes|todos lembretes|lembretes|lembrete(?:\s+(?:de|do|da|sobre)\s+(.+))?)$/);
+    if (m) return { tipo: 'lembrete-cancelar', todos: /^todos/.test(m[1]) || m[1] === 'lembretes',
+      alvo: (m[2] || '').trim() };
+    // Lembrete: criar ("me lembra daqui a X de Y", "me lembra às HH:MM de Y")
+    if (/^(me lembra|me lembre|lembra me|cria um lembrete|anota um lembrete|lembrete)\b/.test(t) ||
+        /\bme lembra\b/.test(t)) {
+      var quando = null, resto = t, mm;
+      mm = resto.match(new RegExp('\\b(?:daqui a|daqui|em)\\s+' + RE_NUM_JARVIS +
+        '\\s*(segundos?|minutos?|min|horas?|h)\\b'));
+      if (mm) {
+        var qtd = converterNumeroJarvis(mm[1]);
+        var mult = /^seg/.test(mm[2]) ? 1000 : /^h/.test(mm[2]) ? 3600000 : 60000;
+        if (isFinite(qtd) && qtd > 0) quando = agora + qtd * mult;
+        resto = resto.replace(mm[0], ' ');
+      } else {
+        mm = resto.match(/\bas\s+(\d{1,2})(?::(\d{2})|h(\d{2})?|\s*horas?)?(?:\s+(?:e\s+)?(\d{1,2})\s*(?:minutos?|min))?(?:\s+da\s+(manha|tarde|noite))?\b/);
+        if (mm && (mm[2] || mm[3] || mm[4] || mm[5] || /\bhoras?\b/.test(mm[0]))) {
+          var hora = parseInt(mm[1], 10), min = parseInt(mm[2] || mm[3] || mm[4] || '0', 10);
+          if (mm[5] === 'tarde' || mm[5] === 'noite') { if (hora < 12) hora += 12; }
+          if (mm[5] === 'manha' && hora === 12) hora = 0;
+          if (hora <= 23 && min <= 59) {
+            var d = new Date(agora);
+            d.setHours(hora, min, 0, 0);
+            if (d.getTime() <= agora) d.setDate(d.getDate() + 1); // já passou: amanhã
+            quando = d.getTime();
+          }
+          resto = resto.replace(mm[0], ' ');
+        }
+      }
+      var textoLembrete = resto
+        .replace(/^.*?\bme lembra\b/, ' ')
+        .replace(/^(cria um lembrete|anota um lembrete|lembrete|me lembre|lembra me)\b/, ' ')
+        .replace(/\s+/g, ' ').trim()
+        .replace(/^(de|que|para|pra|:)\s+/, '').trim();
+      return { tipo: 'lembrete-criar', texto: textoLembrete, quando: quando };
+    }
+    // Print / ler a tela
+    if (/^(tira|tirar|faz|fazer)?\s*(um\s+)?print( da tela)?$/.test(t) ||
+        /^(o que (tem|esta|aparece|voce ve|voce esta vendo) (na|nessa) tela|le a tela|ler a tela|descreve a tela|descrever a tela|olha (pra|para) (a )?tela( e me (diz|fala|conta).*)?|o que voce esta vendo)$/.test(t) ||
+        /\bprint da tela\b/.test(t))
+      return { tipo: 'print', pergunta: String(texto || '').trim() };
+    // Mouse
+    m = t.match(/^(?:move|mover|mova|coloca|colocar|leva|levar)\s+(?:o\s+)?(?:mouse|cursor)\s+(?:pro|para o|pra o|para|pra|no|na)\s+(centro|canto superior esquerdo|canto superior direito|canto inferior esquerdo|canto inferior direito|canto|esquerda|direita|cima|baixo)$/);
+    if (m) {
+      var destino = m[1] === 'canto' ? 'canto-superior-esquerdo'
+        : m[1].replace(/ /g, '-');
+      return { tipo: 'mouse', alvo: destino };
+    }
+    if (/^(clica|clique|clicar)( ai| agora)?$/.test(t)) return { tipo: 'mouse', alvo: 'clicar' };
+    if (/^(clique duplo|clica duas vezes|duplo clique)$/.test(t)) return { tipo: 'mouse', alvo: 'clique-duplo' };
+    if (/^(clica com (o )?botao direito|clique direito|clica com direito)$/.test(t))
+      return { tipo: 'mouse', alvo: 'clique-direito' };
+    // Volume do PC (não a voz dela: "volume da sua voz"/"fala mais alto"
+    // continuam sendo comando da voz da KOSA, não do PC)
+    if (!/sua voz|da kosa/.test(t)) {
+      if (/^(tira do mudo|desmuta|desmutar|volta o som|liga o som)$/.test(t))
+        return { tipo: 'volume', alvo: 'desmutar' };
+      if (/^(silencia|silenciar|muta|mutar|coloca no mudo|poe no mudo|tira o som|sem som|volume no mudo)$/.test(t))
+        return { tipo: 'volume', alvo: 'mudo' };
+      m = t.match(new RegExp('^(?:coloca|poe|deixa|ajusta|muda)?\\s*(?:o\\s+)?(?:volume|som)(?:\\s+do pc)?\\s+(?:em|para|pra|no|a)?\\s*' + RE_NUM_JARVIS + '\\s*%?$'));
+      if (m) { var v = converterNumeroJarvis(m[1]);
+        if (isFinite(v)) return { tipo: 'volume', alvo: String(Math.max(0, Math.min(100, Math.round(v)))),
+          valor: Math.max(0, Math.min(100, Math.round(v))) }; }
+      if (/^(?:coloca|poe|deixa)?\s*(?:o\s+)?(?:volume|som)(?:\s+do pc)?\s+(?:no\s+)?maximo$/.test(t))
+        return { tipo: 'volume', alvo: '100', valor: 100 };
+      if (/^(?:coloca|poe|deixa)?\s*(?:o\s+)?(?:volume|som)(?:\s+do pc)?\s+(?:no\s+)?minimo$/.test(t))
+        return { tipo: 'volume', alvo: '0', valor: 0 };
+      if (/\b(aumenta|aumentar|sobe|subir|eleva|elevar)\b.*\b(volume|som)\b/.test(t) ||
+          /^(volume|som) (mais alto|pra cima)$/.test(t))
+        return { tipo: 'volume', alvo: 'aumentar' };
+      if (/\b(diminui|diminuir|baixa|baixar|abaixa|abaixar|reduz|reduzir)\b.*\b(volume|som)\b/.test(t) ||
+          /^(volume|som) (mais baixo|pra baixo)$/.test(t))
+        return { tipo: 'volume', alvo: 'diminuir' };
+    }
+    // Brilho da tela
+    m = t.match(new RegExp('^(?:coloca|poe|deixa|ajusta|muda)?\\s*(?:o\\s+)?brilho(?:\\s+da tela)?\\s+(?:em|para|pra|no|a)?\\s*' + RE_NUM_JARVIS + '\\s*%?$'));
+    if (m) { var b = converterNumeroJarvis(m[1]);
+      if (isFinite(b)) return { tipo: 'brilho', alvo: String(Math.max(0, Math.min(100, Math.round(b)))),
+        valor: Math.max(0, Math.min(100, Math.round(b))) }; }
+    if (/^(?:coloca|poe|deixa)?\s*(?:o\s+)?brilho(?:\s+da tela)?\s+(?:no\s+)?maximo$/.test(t))
+      return { tipo: 'brilho', alvo: '100', valor: 100 };
+    if (/^(?:coloca|poe|deixa)?\s*(?:o\s+)?brilho(?:\s+da tela)?\s+(?:no\s+)?minimo$/.test(t))
+      return { tipo: 'brilho', alvo: '10', valor: 10 }; // mínimo sem apagar a tela
+    if (/\b(aumenta|aumentar|sobe|subir|eleva|elevar)\b.*\bbrilho\b/.test(t) ||
+        /^deixa a tela mais clara$/.test(t) || /^tela mais clara$/.test(t))
+      return { tipo: 'brilho', alvo: 'aumentar' };
+    if (/\b(diminui|diminuir|baixa|baixar|abaixa|abaixar|reduz|reduzir)\b.*\bbrilho\b/.test(t) ||
+        /^deixa a tela mais escura$/.test(t) || /^tela mais escura$/.test(t))
+      return { tipo: 'brilho', alvo: 'diminuir' };
+    // Minimizar (sem confirmação: não perde nada)
+    m = t.match(/^(?:minimiza|minimizar|minimize)\s+(?:o\s+|a\s+)?(.+)$/);
+    if (m) {
+      var alvoMin = limparAlvoJarvis(m[1]);
+      if (/^(isso|essa janela|janela|essa|esse)$/.test(alvoMin)) alvoMin = 'janela atual';
+      if (alvoMin && alvoMin.split(' ').length <= 5) return { tipo: 'minimizar', alvo: alvoMin };
+      return null;
+    }
+    // Fechar programa/janela (destrutivo: pede confirmação antes)
+    m = t.match(/^(?:fecha|fechar|feche|encerra|encerrar|finaliza|finalizar|mata|matar)\s+(?:o\s+|a\s+|os\s+|as\s+)?(.+)$/);
+    if (m) {
+      var alvoFechar = limparAlvoJarvis(m[1]);
+      if (/^(isso|essa janela|janela|essa|esse|essa aba|aba)$/.test(alvoFechar)) alvoFechar = 'janela atual';
+      if (!alvoFechar || NAO_FECHAR.indexOf(alvoFechar) >= 0) return null;
+      if (/^(que|como|quando|onde|porque|por que)\b/.test(alvoFechar)) return null;
+      if (alvoFechar.split(' ').length > 5) return null;
+      return { tipo: 'fechar', alvo: alvoFechar };
+    }
+    // Hora em cidade / hora local
+    m = t.match(/^(?:que horas sao|que hora e|horas|hora|horario)\s+(?:em|no|na|nos|nas)\s+(.+?)(?:\s+agora)?$/);
+    if (m && m[1].trim()) return { tipo: 'hora', cidade: m[1].trim() };
+    if (/^(que horas sao|que hora e|me fala as horas|horas agora)$/.test(t))
+      return { tipo: 'hora', cidade: '' };
+    // Notícias (RSS público)
+    m = t.match(/^(?:quais sao as\s+|me (?:conta|fala|mostra)\s+as\s+)?(?:ultimas\s+)?noticias(?:\s+(?:de|do|da|dos|das|sobre)\s+(.+?))?(?:\s+(?:hoje|agora))?$/);
+    if (m && (/noticias/.test(t)) && t.split(' ').length <= 8)
+      return { tipo: 'noticias', tema: (m[1] || '').trim() };
+    if (/^o que aconteceu (hoje|no brasil|no mundo)$/.test(t))
+      return { tipo: 'noticias', tema: '' };
+    // Clima (Open-Meteo): cidade falada ou geolocalização
+    var diaClima = /\bamanha\b/.test(t) ? 1 : 0;
+    m = t.match(/^(?:como (?:esta|ta) o (?:tempo|clima)|como (?:esta|ta) (?:o tempo|o clima)|qual (?:e )?o clima|clima|tempo|previsao do tempo|vai chover|quantos graus (?:esta|ta|faz|fazendo)?|temperatura)\s+(?:em|no|na|nos|nas)\s+(.+?)(?:\s+(?:hoje|amanha|agora))?$/);
+    if (m && m[1].trim()) return { tipo: 'clima', cidade: m[1].trim(), dia: diaClima };
+    if (/^(como (esta|ta) o (tempo|clima)|como (esta|ta) (o tempo|o clima)|qual (e )?o clima( hoje| agora)?|clima( hoje| agora)?|previsao do tempo( hoje| amanha)?|vai chover( hoje| amanha)?|quantos graus (esta|ta) fazendo|temperatura( hoje| agora)?)( la fora| aqui| ai)?$/.test(t))
+      return { tipo: 'clima', cidade: '', dia: diaClima };
+    return null;
+  }
+  var CODIGOS_TEMPO = { 0: 'céu limpo', 1: 'quase limpo', 2: 'parcialmente nublado',
+    3: 'nublado', 45: 'neblina', 48: 'neblina gelada', 51: 'garoa leve',
+    53: 'garoa', 55: 'garoa forte', 56: 'garoa gelada', 57: 'garoa gelada forte',
+    61: 'chuva leve', 63: 'chuva', 65: 'chuva forte', 66: 'chuva gelada',
+    67: 'chuva gelada forte', 71: 'neve leve', 73: 'neve', 75: 'neve forte',
+    77: 'grãos de neve', 80: 'pancadas de chuva leves', 81: 'pancadas de chuva',
+    82: 'pancadas de chuva fortes', 85: 'pancadas de neve', 86: 'pancadas de neve fortes',
+    95: 'trovoada', 96: 'trovoada com granizo', 99: 'trovoada com granizo forte' };
+  function fraseClima(atual, diario, nome, dia) {
+    var desc = CODIGOS_TEMPO[atual.weather_code] || 'tempo indefinido';
+    var onde = nome ? ' em ' + nome : ' aí';
+    var frase = 'Agora' + onde + ': ' + Math.round(atual.temperature_2m) +
+      ' graus, ' + desc + ', sensação de ' + Math.round(atual.apparent_temperature) +
+      ', umidade de ' + Math.round(atual.relative_humidity_2m) + '%';
+    if (diario && diario.temperature_2m_max && diario.temperature_2m_max[dia] != null) {
+      frase += '. ' + (dia ? 'Amanhã' : 'Hoje') + ' vai de ' +
+        Math.round(diario.temperature_2m_min[dia]) + ' a ' +
+        Math.round(diario.temperature_2m_max[dia]) + ' graus';
+      var chuva = diario.precipitation_probability_max &&
+        diario.precipitation_probability_max[dia];
+      if (chuva != null) frase += ', chance de chuva de ' + Math.round(chuva) + '%';
+    }
+    return frase + ', Kaleb.';
+  }
+  // Classificação de voz por aproximação: compara o tom (pitch) ouvido
+  // com o perfil calibrado. Não é biometria e nunca bloqueia nada.
+  function classificarPorPitch(pitchOuvido, perfil) {
+    if (!perfil || !perfil.pitch || !pitchOuvido) return 'desconhecido';
+    var dif = Math.abs(pitchOuvido - perfil.pitch) / perfil.pitch;
+    if (dif <= 0.16) return 'provavel-arthur';
+    if (dif <= 0.28) return 'incerto';
+    return 'provavel-outro';
+  }
+  // === JARVIS-PARSER-FIM ===
+
+  var pendenteConfirmacao = null; // {tipo:'fechar', alvo, expira}
+  var pendenteLembreteTexto = ''; // ele disse o quê, falta o quando
+  function responderJarvis(textoUsuario, resposta, meta) {
+    registrarConversa('kosa', resposta);
+    responder(resposta, meta || 'jarvis local');
+    estado.textContent = 'aguardando ordens';
+  }
+  function comecarJarvis(texto) {
+    add(texto, 'user');
+    registrarConversa('usuario', texto);
+    if (window.RostoIA) RostoIA.mensagemUsuario(texto);
+  }
+  // Executa comando de PC já decidido (parser local ou marcador Gemini).
+  // Devolve a frase pra falar. Fechar pede confirmação e NÃO enfileira
+  // até ele dizer sim (destrutivo).
+  function executarPc(tipo, alvo, valor) {
+    alvo = String(alvo || '').trim();
+    if (!alvo) return '';
+    if (!noExe())
+      return 'Pra mexer no PC eu preciso estar no exe, Kaleb. No navegador não consigo ' +
+        (tipo === 'print' ? 'ver sua tela.' : 'fazer isso.');
+    if (tipo === 'fechar') {
+      pendenteConfirmacao = { tipo: 'fechar', alvo: alvo, expira: Date.now() + 60000 };
+      return 'Fechar ' + (alvo === 'janela atual' ? 'essa janela' : 'o ' + alvo) +
+        '? Tem certeza, Kaleb? Fala sim ou não.';
+    }
+    // Traduz pro protocolo da casca: mouse vira mouse-mover/mouse-clicar
+    // com coordenadas em %; volume/brilho numérico vai no alvo.
+    var tipoCasca = tipo, alvoCasca = alvo;
+    if (tipo === 'mouse') {
+      var destinos = { 'centro':'50%,50%', 'canto-superior-esquerdo':'2%,3%',
+        'canto-superior-direito':'98%,3%', 'canto-inferior-esquerdo':'2%,96%',
+        'canto-inferior-direito':'98%,96%', 'esquerda':'5%,50%', 'direita':'95%,50%',
+        'cima':'50%,5%', 'baixo':'50%,95%' };
+      if (destinos[alvo]) { tipoCasca = 'mouse-mover'; alvoCasca = destinos[alvo]; }
+      else if (alvo === 'clicar') { tipoCasca = 'mouse-clicar'; alvoCasca = ''; }
+      else if (alvo === 'clique-duplo') { tipoCasca = 'mouse-clicar'; alvoCasca = 'duplo'; }
+      else if (alvo === 'clique-direito') { tipoCasca = 'mouse-clicar'; alvoCasca = 'direito'; }
+    }
+    var comando = { tipo: tipoCasca, alvo: alvoCasca.slice(0, 200), em: Date.now() };
+    if (typeof valor === 'number' && isFinite(valor)) comando.valor = valor;
+    window.__kosaComandos.push(comando);
+    if (tipo === 'minimizar')
+      return 'Minimizando ' + (alvo === 'janela atual' ? 'essa janela' : 'o ' + alvo) + ', Kaleb.';
+    if (tipo === 'volume') {
+      if (alvo === 'aumentar') return 'Aumentando o volume, Kaleb.';
+      if (alvo === 'diminuir') return 'Diminuindo o volume, Kaleb.';
+      if (alvo === 'mudo') return 'Volume no mudo, Kaleb.';
+      if (alvo === 'desmutar') return 'Tirei do mudo, Kaleb.';
+      return 'Volume em ' + alvo + '%, Kaleb.';
+    }
+    if (tipo === 'brilho') {
+      if (alvo === 'aumentar') return 'Aumentando o brilho, Kaleb.';
+      if (alvo === 'diminuir') return 'Diminuindo o brilho, Kaleb.';
+      return 'Brilho em ' + alvo + '%, Kaleb.';
+    }
+    if (tipo === 'mouse') {
+      if (alvo === 'clicar') return 'Cliquei, Kaleb.';
+      if (alvo === 'clique-duplo') return 'Clique duplo, Kaleb.';
+      if (alvo === 'clique-direito') return 'Clique com o botão direito, Kaleb.';
+      return 'Mouse no ' + alvo.replace(/-/g, ' ') + ', Kaleb.';
+    }
+    return '';
+  }
+  function fetchComPrazo(url, ms) {
+    var controle = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var prazo = controle ? setTimeout(function () { controle.abort(); }, ms || 8000) : null;
+    return fetch(url, controle ? { signal: controle.signal } : undefined)
+      .then(function (r) { if (prazo) clearTimeout(prazo); return r; },
+        function (e) { if (prazo) clearTimeout(prazo); throw e; });
+  }
+  function buscarCidade(nome) {
+    return fetchComPrazo('https://geocoding-api.open-meteo.com/v1/search?name=' +
+      encodeURIComponent(nome) + '&count=1&language=pt&format=json', 8000)
+      .then(function (r) { if (!r.ok) throw new Error('geocoding ' + r.status); return r.json(); })
+      .then(function (j) {
+        var c = j && j.results && j.results[0];
+        if (!c) throw new Error('cidade-nao-achada');
+        return { nome: c.name + (c.admin1 ? ', ' + c.admin1 : ''),
+          latitude: c.latitude, longitude: c.longitude, timezone: c.timezone };
+      });
+  }
+  function minhaPosicao() {
+    return new Promise(function (resolve, reject) {
+      if (!navigator.geolocation) { reject(new Error('sem-geolocalizacao')); return; }
+      navigator.geolocation.getCurrentPosition(
+        function (p) { resolve({ nome: '', latitude: p.coords.latitude,
+          longitude: p.coords.longitude, timezone: '' }); },
+        function () { reject(new Error('geolocalizacao-negada')); },
+        { timeout: 6000, maximumAge: 600000 });
+    });
+  }
+  function buscarClima(lugar) {
+    return fetchComPrazo('https://api.open-meteo.com/v1/forecast?latitude=' +
+      lugar.latitude + '&longitude=' + lugar.longitude +
+      '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_2m' +
+      '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+      '&timezone=auto&forecast_days=2', 8000)
+      .then(function (r) { if (!r.ok) throw new Error('clima ' + r.status); return r.json(); });
+  }
+  function climaFrase(cidade, dia) {
+    var lugarP = cidade ? buscarCidade(cidade) : minhaPosicao();
+    return lugarP.then(function (lugar) {
+      return buscarClima(lugar).then(function (j) {
+        return fraseClima(j.current, j.daily, lugar.nome, dia || 0);
+      });
+    });
+  }
+  function buscarNoticias(tema) {
+    var feed = tema
+      ? 'https://news.google.com/rss/search?q=' + encodeURIComponent(tema) +
+        '&hl=pt-BR&gl=BR&ceid=BR:pt-419'
+      : 'https://g1.globo.com/rss/g1/';
+    var reserva = 'https://agenciabrasil.ebc.com.br/rss/ultimasnoticias/feed.xml';
+    function lerFeed(url) {
+      return fetchComPrazo('https://api.allorigins.win/raw?url=' +
+        encodeURIComponent(url), 9000)
+        .then(function (r) { if (!r.ok) throw new Error('rss ' + r.status); return r.text(); })
+        .then(function (xml) {
+          var doc = new DOMParser().parseFromString(xml, 'text/xml');
+          var itens = doc.querySelectorAll('item');
+          var titulos = [];
+          for (var i = 0; i < itens.length && titulos.length < 3; i++) {
+            var t = itens[i].querySelector('title');
+            var titulo = t ? t.textContent.trim().replace(/\s+-\s+[^-]{2,40}$/, '') : '';
+            if (titulo) titulos.push(titulo);
+          }
+          if (!titulos.length) throw new Error('rss-vazio');
+          return titulos;
+        });
+    }
+    return lerFeed(feed).catch(function () {
+      if (tema) throw new Error('noticias-indisponiveis');
+      return lerFeed(reserva);
+    }).then(function (titulos) {
+      return (tema ? 'Notícias sobre ' + tema + ', Kaleb: ' : 'Últimas notícias, Kaleb: ') +
+        titulos.map(function (t, i) { return (i + 1) + ') ' + t; }).join('. ') + '.';
+    });
+  }
+  // ---- Lembretes (localStorage, disparam falando + carinha) ----
+  function lerLembretes() {
+    try { return JSON.parse(localStorage.getItem('kosa-lembretes') || '[]') || []; }
+    catch (e) { return []; }
+  }
+  function salvarLembretes(lista) {
+    try { localStorage.setItem('kosa-lembretes', JSON.stringify(lista)); } catch (e) {}
+  }
+  function horaCurta(ms) {
+    return new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  }
+  function criarLembrete(texto, quando) {
+    var lista = lerLembretes();
+    lista.push({ id: Date.now() + '-' + Math.floor(Math.random() * 1e6),
+      texto: texto, quando: quando });
+    lista.sort(function (a, b) { return a.quando - b.quando; });
+    salvarLembretes(lista);
+    var hoje = new Date().toDateString() === new Date(quando).toDateString();
+    return 'Anotado, Kaleb: te lembro ' + (hoje ? 'hoje' : 'amanhã') +
+      ' às ' + horaCurta(quando) + ' de ' + texto + '.';
+  }
+  function verificarLembretes() {
+    var agora = Date.now();
+    var lista = lerLembretes();
+    var vencidos = lista.filter(function (l) { return l.quando <= agora; });
+    if (!vencidos.length) return;
+    if (typeof falando !== 'undefined' && falando) return; // espera ela calar
+    salvarLembretes(lista.filter(function (l) { return l.quando > agora; }));
+    if (window.Carinha && Carinha.expressao) Carinha.expressao('feliz', 3200);
+    var frase = vencidos.map(function (l) {
+      return 'Lembrete, Kaleb: ' + l.texto +
+        (agora - l.quando > 120000 ? ' (era pras ' + horaCurta(l.quando) + ')' : '') + '.';
+    }).join(' ');
+    registrarConversa('kosa', frase);
+    responder(frase, 'lembrete');
+  }
+  setInterval(verificarLembretes, 4000);
+  setTimeout(verificarLembretes, 6000); // vencidos com a página fechada
+  // ---- Print da tela -> Gemini visão ----
+  function apiGeminiVisao(base64, mime, pergunta) {
+    var chave = chaveApi();
+    if (!chave) return Promise.reject(new Error('sem-chave'));
+    var modelos = ['gemini-2.5-flash', 'gemini-flash-latest'];
+    function tentar(i) {
+      return fetch('https://generativelanguage.googleapis.com/v1beta/models/' +
+        modelos[i] + ':generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chave },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [
+            { inlineData: { mimeType: mime || 'image/png', data: base64 } },
+            { text: 'Você é a KOSA, IA do Arthur Kaleb. Esta é uma captura da tela ' +
+              'do PC dele. Pedido dele: "' + pergunta + '". Responda em português ' +
+              'natural e curto (1 a 3 frases), comentando o que vê. Não invente ' +
+              'texto que não dá pra ler e não recite senhas ou dados sensíveis.' }
+          ] }],
+          generationConfig: { temperature: 0.5, maxOutputTokens: 300 }
+        })
+      }).then(function (r) {
+        if (!r.ok) {
+          if (r.status === 404 && i + 1 < modelos.length) return tentar(i + 1);
+          throw new Error('Gemini ' + r.status);
+        }
+        return r.json();
+      }).then(function (j) {
+        var t = j && j.candidates && j.candidates[0] && j.candidates[0].content &&
+          j.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('').trim();
+        if (!t) throw new Error('Gemini vazio');
+        return t;
+      });
+    }
+    return tentar(0);
+  }
+  function pedirPrint(pergunta) {
+    if (!noExe()) {
+      responderJarvis(pergunta,
+        'Pra ver sua tela eu preciso estar no exe, Kaleb. No navegador não consigo tirar print.',
+        'jarvis · print');
+      return;
+    }
+    if (!chaveApi()) {
+      responderJarvis(pergunta,
+        'Pra comentar o print eu uso o Gemini, Kaleb — cola a chave no botão "api" embaixo primeiro.',
+        'jarvis · print');
+      return;
+    }
+    var anterior = window.__kosaPrint;
+    var inicio = Date.now();
+    window.__kosaComandos.push({ tipo: 'print', alvo: String(pergunta || '').slice(0, 200), em: inicio });
+    estado.textContent = 'olhando sua tela…';
+    var vigia = setInterval(function () {
+      var p = window.__kosaPrint;
+      var novo = p && p !== anterior &&
+        (typeof p !== 'object' || !p.em || p.em >= inicio - 1000);
+      if (!novo && Date.now() - inicio < 20000) return;
+      clearInterval(vigia);
+      if (!novo) {
+        responderJarvis(pergunta,
+          'Pedi o print pra casca, mas ela não devolveu a imagem, Kaleb. Confere se o exe está atualizado.',
+          'jarvis · print');
+        return;
+      }
+      var base64 = '', mime = 'image/png';
+      if (typeof p === 'string') base64 = p;
+      else base64 = p.base64 || p.dados || p.data || p.imagem || '';
+      if (p && typeof p === 'object') mime = p.mime || p.mimeType || p.tipo || mime;
+      var mData = String(base64).match(/^data:([^;]+);base64,(.*)$/);
+      if (mData) { mime = mData[1]; base64 = mData[2]; }
+      if (!base64) {
+        responderJarvis(pergunta, 'O print veio vazio, Kaleb. Tenta de novo.', 'jarvis · print');
+        return;
+      }
+      apiGeminiVisao(base64, mime, pergunta || 'o que tem na tela?')
+        .then(function (t) {
+          var proc = processarMemoriasDaResposta(t);
+          responderJarvis(pergunta, proc.texto, 'jarvis · print (Gemini visão)');
+        })
+        .catch(function (e) {
+          responderJarvis(pergunta,
+            'Tirei o print, mas o Gemini falhou ao comentar (' + e.message + '), Kaleb.',
+            'jarvis · print');
+        });
+    }, 500);
+  }
+  // ---- Reconhecimento de voz por aproximação (pitch/energia) ----
+  // Amostras vêm do medidor do microfone (coletarAmostraVoz). Perfil
+  // salvo em localStorage; classifica provável Arthur/outro e NUNCA
+  // bloqueia comando nenhum — é chute honesto, não biometria.
+  var amostrasVoz = []; // {pitch, rms, em}
+  var calibrandoVoz = null; // {amostras: []}
+  var ultimaAmostraVoz = 0;
+  function pitchAutocorrelacao(dados, sampleRate) {
+    var n = dados.length, rms = 0, i, lag;
+    for (i = 0; i < n; i++) rms += dados[i] * dados[i];
+    rms = Math.sqrt(rms / n);
+    if (rms < 0.012) return 0;
+    var minLag = Math.floor(sampleRate / 320), maxLag = Math.min(n - 1, Math.floor(sampleRate / 65));
+    var melhorLag = 0, melhorCorr = 0;
+    for (lag = minLag; lag <= maxLag; lag++) {
+      var corr = 0;
+      for (i = 0; i < n - lag; i++) corr += dados[i] * dados[i + lag];
+      corr /= (n - lag);
+      if (corr > melhorCorr) { melhorCorr = corr; melhorLag = lag; }
+    }
+    if (!melhorLag || melhorCorr < rms * rms * 0.45) return 0; // sem tom claro
+    return sampleRate / melhorLag;
+  }
+  function coletarAmostraVoz(bytes, sampleRate, rms) {
+    var agora = Date.now();
+    if (agora - ultimaAmostraVoz < 160) return; // ~6 amostras/s basta
+    if (typeof falando !== 'undefined' && falando) return; // não aprende a si mesma
+    if (rms < 0.012) return;
+    ultimaAmostraVoz = agora;
+    var dados = new Float32Array(bytes.length);
+    for (var i = 0; i < bytes.length; i++) dados[i] = (bytes[i] - 128) / 128;
+    var pitch = pitchAutocorrelacao(dados, sampleRate || 48000);
+    if (!pitch) return;
+    amostrasVoz.push({ pitch: pitch, rms: rms, em: agora });
+    if (amostrasVoz.length > 60) amostrasVoz.shift();
+    if (calibrandoVoz) calibrandoVoz.amostras.push({ pitch: pitch, rms: rms });
+  }
+  function mediana(valores) {
+    if (!valores.length) return 0;
+    var v = valores.slice().sort(function (a, b) { return a - b; });
+    return v[Math.floor(v.length / 2)];
+  }
+  function perfilVoz() {
+    try { return JSON.parse(localStorage.getItem('kosa-perfil-voz') || 'null'); }
+    catch (e) { return null; }
+  }
+  function pitchRecente() {
+    var corte = Date.now() - 12000;
+    var recentes = amostrasVoz.filter(function (a) { return a.em >= corte; });
+    if (recentes.length < 3) return 0;
+    return mediana(recentes.map(function (a) { return a.pitch; }));
+  }
+  function calibrarVoz(textoUsuario) {
+    calibrandoVoz = { amostras: [] };
+    responderJarvis(textoUsuario,
+      'Beleza, Kaleb: fala qualquer coisa por uns 5 segundos que eu guardo o tom da sua voz. É aproximação por tom e energia, não biometria.',
+      'jarvis · voz');
+    setTimeout(function () {
+      var amostras = calibrandoVoz ? calibrandoVoz.amostras : [];
+      calibrandoVoz = null;
+      if (amostras.length < 5) {
+        responderJarvis(textoUsuario,
+          'Não ouvi o bastante pra calibrar, Kaleb. Liga o microfone, fala perto dele e diz "essa é minha voz" de novo.',
+          'jarvis · voz');
+        return;
+      }
+      var perfil = {
+        pitch: Math.round(mediana(amostras.map(function (a) { return a.pitch; }))),
+        energia: amostras.reduce(function (s, a) { return s + a.rms; }, 0) / amostras.length,
+        amostras: amostras.length, em: Date.now()
+      };
+      try { localStorage.setItem('kosa-perfil-voz', JSON.stringify(perfil)); } catch (e) {}
+      responderJarvis(textoUsuario,
+        'Guardei o tom da sua voz, Kaleb — por volta de ' + perfil.pitch +
+        ' hertz. Daqui pra frente eu chuto se é você falando, sem bloquear ninguém.',
+        'jarvis · voz');
+    }, 9000); // folga pra ela terminar de falar + 5s dele
+  }
+  function quemEstaFalando(textoUsuario) {
+    var perfil = perfilVoz();
+    if (!perfil || !perfil.pitch) {
+      responderJarvis(textoUsuario,
+        'Ainda não conheço o tom da sua voz, Kaleb. Fala "essa é minha voz" e conversa uns 5 segundos que eu calibro.',
+        'jarvis · voz');
+      return;
+    }
+    var pitch = pitchRecente();
+    if (!pitch) {
+      responderJarvis(textoUsuario,
+        'Não ouvi voz recente o bastante pra chutar, Kaleb. Fala uma frase e pergunta de novo.',
+        'jarvis · voz');
+      return;
+    }
+    var classe = classificarPorPitch(pitch, perfil);
+    var frase = classe === 'provavel-arthur'
+      ? 'Provavelmente é você, Kaleb — o tom bate com o que eu guardei.'
+      : classe === 'incerto'
+        ? 'Fiquei na dúvida, Kaleb: o tom está perto do seu, mas não bateu direito.'
+        : 'Parece outra pessoa falando, Kaleb — o tom é bem diferente do seu.';
+    responderJarvis(textoUsuario,
+      frase + ' É só aproximação por tom e energia, não biometria de verdade.',
+      'jarvis · voz');
+  }
+  // ---- Rotina de bom dia ----
+  function resumoBomDia(explicito) {
+    var agora = new Date(), h = agora.getHours();
+    var saudacao = h < 6 ? 'Boa madrugada' : h < 12 ? 'Bom dia' :
+      h < 18 ? 'Boa tarde' : 'Boa noite';
+    var data = agora.toLocaleDateString('pt-BR',
+      { weekday: 'long', day: 'numeric', month: 'long' });
+    var partes = [saudacao + ', Kaleb! Hoje é ' + data + '.'];
+    var hoje = agora.toDateString();
+    var doDia = lerLembretes().filter(function (l) {
+      return new Date(l.quando).toDateString() === hoje;
+    });
+    if (doDia.length) {
+      partes.push('Lembretes de hoje: ' + doDia.slice(0, 3).map(function (l) {
+        return horaCurta(l.quando) + ' ' + l.texto;
+      }).join('; ') + (doDia.length > 3 ? ' e mais ' + (doDia.length - 3) : '') + '.');
+    } else {
+      partes.push('Nenhum lembrete pra hoje.');
+    }
+    try {
+      var fatos = JSON.parse(localStorage.getItem('jarvis-sistema-fatos') || '{}');
+      var chaves = Object.keys(fatos);
+      var notas = chaves.filter(function (k) { return /^(nota|combinado):/.test(k); })
+        .slice(0, 2).map(function (k) { return fatos[k].valor; });
+      if (notas.length) partes.push('Do que eu guardei: ' + notas.join('; ') + '.');
+      else if (chaves.length)
+        partes.push('Tenho ' + chaves.length + ' memórias suas guardadas.');
+    } catch (e) {}
+    return climaFrase('', 0).then(function (clima) {
+      partes.splice(1, 0, clima.replace(/, Kaleb\.$/, '.'));
+      return partes.join(' ');
+    }).catch(function () {
+      if (explicito) partes.splice(1, 0, 'Não consegui pegar o clima agora (sem localização ou sem rede).');
+      return partes.join(' ');
+    });
+  }
+  function deveResumoPrimeiraInteracao() {
+    try {
+      var hoje = new Date().toDateString();
+      if (localStorage.getItem('kosa-bom-dia-dia') === hoje) return false;
+      localStorage.setItem('kosa-bom-dia-dia', hoje);
+      return true;
+    } catch (e) { return false; }
+  }
+  // ---- Roteador JARVIS: true = tratou aqui, sem gastar API ----
+  function tratarJarvis(texto) {
+    // Confirmação pendente (fechar programa): sim executa, não cancela,
+    // outra coisa cancela a pendência e segue o fluxo normal.
+    if (pendenteConfirmacao) {
+      var pendente = pendenteConfirmacao;
+      pendenteConfirmacao = null;
+      if (Date.now() <= pendente.expira) {
+        var resp = limparJarvis(texto);
+        if (/^(sim|pode|pode fechar|fecha|confirmo|isso mesmo|manda ver|aham|uhum)$/.test(resp)) {
+          comecarJarvis(texto);
+          if (!noExe()) {
+            responderJarvis(texto, 'Pra fechar programa eu preciso estar no exe, Kaleb.', 'jarvis · fechar');
+            return true;
+          }
+          window.__kosaComandos.push({ tipo: 'fechar', alvo: pendente.alvo, em: Date.now() });
+          responderJarvis(texto,
+            'Fechando ' + (pendente.alvo === 'janela atual' ? 'essa janela' : 'o ' + pendente.alvo) + ', Kaleb.',
+            'jarvis · fechar');
+          return true;
+        }
+        if (/^(nao|cancela|deixa|deixa pra la|para|espera|nem pensar)$/.test(resp)) {
+          comecarJarvis(texto);
+          responderJarvis(texto, 'Beleza, não fecho nada, Kaleb.', 'jarvis · fechar');
+          return true;
+        }
+      }
+    }
+    var cmd = comandoJarvis(texto);
+    // Ele disse o quê do lembrete e faltava o quando: a resposta dele
+    // ("daqui a 10 minutos" / "às 15h") completa o lembrete.
+    if (pendenteLembreteTexto && (!cmd || cmd.tipo !== 'lembrete-criar')) {
+      var completando = comandoJarvis('me lembra ' + texto + ' de ' + pendenteLembreteTexto);
+      if (completando && completando.quando) {
+        pendenteLembreteTexto = '';
+        comecarJarvis(texto);
+        responderJarvis(texto, criarLembrete(completando.texto, completando.quando), 'jarvis · lembrete');
+        return true;
+      }
+      pendenteLembreteTexto = '';
+    }
+    if (!cmd) return false;
+    comecarJarvis(texto);
+    estado.textContent = 'processando';
+    if (cmd.tipo === 'bom-dia') {
+      try { localStorage.setItem('kosa-bom-dia-dia', new Date().toDateString()); } catch (e) {}
+      resumoBomDia(true).then(function (resumo) {
+        responderJarvis(texto, resumo, 'jarvis · bom dia');
+      });
+      return true;
+    }
+    if (cmd.tipo === 'voz-calibrar') { calibrarVoz(texto); return true; }
+    if (cmd.tipo === 'voz-quem') { quemEstaFalando(texto); return true; }
+    if (cmd.tipo === 'fechar' || cmd.tipo === 'minimizar' || cmd.tipo === 'volume' ||
+        cmd.tipo === 'brilho' || cmd.tipo === 'mouse') {
+      responderJarvis(texto, executarPc(cmd.tipo, cmd.alvo, cmd.valor), 'jarvis · ' + cmd.tipo);
+      return true;
+    }
+    if (cmd.tipo === 'print') { pedirPrint(cmd.pergunta); return true; }
+    if (cmd.tipo === 'clima') {
+      climaFrase(cmd.cidade, cmd.dia).then(function (frase) {
+        responderJarvis(texto, frase, 'jarvis · clima');
+      }).catch(function (e) {
+        responderJarvis(texto, e.message === 'cidade-nao-achada'
+          ? 'Não achei essa cidade, Kaleb. Fala o nome de outro jeito?'
+          : 'Não consegui pegar o clima agora, Kaleb — sem localização ou sem rede. Me fala uma cidade que eu tento por ela.',
+          'jarvis · clima');
+      });
+      return true;
+    }
+    if (cmd.tipo === 'hora') {
+      if (!cmd.cidade) {
+        responderJarvis(texto, 'Agora são ' + horaCurta(Date.now()) + ', Kaleb.', 'jarvis · hora');
+        return true;
+      }
+      buscarCidade(cmd.cidade).then(function (lugar) {
+        var hora = new Date().toLocaleTimeString('pt-BR',
+          { hour: '2-digit', minute: '2-digit', timeZone: lugar.timezone });
+        responderJarvis(texto, 'Em ' + lugar.nome + ' agora são ' + hora + ', Kaleb.', 'jarvis · hora');
+      }).catch(function () {
+        responderJarvis(texto, 'Não achei essa cidade, Kaleb. Fala o nome de outro jeito?', 'jarvis · hora');
+      });
+      return true;
+    }
+    if (cmd.tipo === 'noticias') {
+      buscarNoticias(cmd.tema).then(function (frase) {
+        responderJarvis(texto, frase, 'jarvis · notícias');
+      }).catch(function () {
+        responderJarvis(texto,
+          'Não consegui buscar as notícias agora, Kaleb — o feed público não respondeu. Tenta de novo daqui a pouco.',
+          'jarvis · notícias');
+      });
+      return true;
+    }
+    if (cmd.tipo === 'lembrete-criar') {
+      if (!cmd.texto) {
+        responderJarvis(texto, 'Te lembro de quê, Kaleb? Fala tipo: me lembra daqui a 10 minutos de tirar o bolo.',
+          'jarvis · lembrete');
+        return true;
+      }
+      if (!cmd.quando) {
+        pendenteLembreteTexto = cmd.texto;
+        responderJarvis(texto, 'Daqui a quanto tempo, ou que horas, Kaleb?', 'jarvis · lembrete');
+        return true;
+      }
+      responderJarvis(texto, criarLembrete(cmd.texto, cmd.quando), 'jarvis · lembrete');
+      return true;
+    }
+    if (cmd.tipo === 'lembrete-listar') {
+      var lista = lerLembretes();
+      responderJarvis(texto, lista.length
+        ? 'Seus lembretes, Kaleb: ' + lista.slice(0, 5).map(function (l) {
+            var dia = new Date(l.quando).toDateString() === new Date().toDateString()
+              ? 'hoje' : new Date(l.quando).toLocaleDateString('pt-BR',
+                  { day: 'numeric', month: 'numeric' });
+            return dia + ' às ' + horaCurta(l.quando) + ' ' + l.texto;
+          }).join('; ') + '.'
+        : 'Nenhum lembrete guardado, Kaleb.', 'jarvis · lembrete');
+      return true;
+    }
+    if (cmd.tipo === 'lembrete-cancelar') {
+      var atuais = lerLembretes();
+      if (!atuais.length) {
+        responderJarvis(texto, 'Não tem lembrete nenhum pra cancelar, Kaleb.', 'jarvis · lembrete');
+        return true;
+      }
+      if (cmd.todos) {
+        salvarLembretes([]);
+        responderJarvis(texto, 'Apaguei todos os lembretes, Kaleb.', 'jarvis · lembrete');
+        return true;
+      }
+      var alvoNorm = normalizar(cmd.alvo || '');
+      var restantes = alvoNorm
+        ? atuais.filter(function (l) { return normalizar(l.texto).indexOf(alvoNorm) < 0; })
+        : (atuais.length === 1 ? [] : atuais);
+      if (restantes.length === atuais.length) {
+        responderJarvis(texto, alvoNorm
+          ? 'Não achei lembrete de ' + cmd.alvo + ', Kaleb.'
+          : 'Tem ' + atuais.length + ' lembretes, Kaleb — me fala qual cancelar.', 'jarvis · lembrete');
+        return true;
+      }
+      salvarLembretes(restantes);
+      responderJarvis(texto, 'Lembrete cancelado, Kaleb.', 'jarvis · lembrete');
+      return true;
+    }
+    return false;
+  }
+
   // ---- Som do PC x voz do Arthur ----
   // A casca do exe captura o som que sai do PC (WASAPI loopback) e
   // publica o nível aqui. Se o PC está falando alto (vídeo, música,
@@ -687,6 +1481,13 @@
   function ehSomDoPc(frase) {
     if (!somPcAlto()) return false;
     if (/\bkosa\b/.test(normalizar(frase))) return false; // chamou ela: escuta
+    // Conversar sem chamar o nome (v6.0): ela já escuta sempre, sem
+    // wake word. Com som do PC alto, a janela de follow-up de 30s
+    // após a resposta dela também libera — dá pra continuar a
+    // conversa sem repetir "Kosa" a cada frase.
+    var ultimaResposta = Math.max(window.__kosaUltimaRespostaEm || 0,
+      (typeof fimDaFala !== 'undefined' && fimDaFala) || 0);
+    if (Date.now() - ultimaResposta < 30000) return false;
     return true;
   }
 
@@ -738,22 +1539,50 @@
       'Para uma anotação livre use [[NOTA: texto curto]]. Se ele corrigir um fato, use a mesma chave com o valor novo. ' +
       'Se ele pedir pra esquecer algo, use [[ESQUECER: chave]]. ' +
       'Nunca anote senhas, chaves, códigos ou dados sensíveis. Não anote conversa passageira nem o que já está nas memórias. ' +
-      'Você tem autonomia no PC dele SOMENTE quando ele pedir: abrir programa, abrir site ou pesquisar no Google. ' +
+      'Você tem autonomia no PC dele SOMENTE quando ele pedir: abrir programa, abrir site, pesquisar no Google, ' +
+      'fechar ou minimizar programa/janela, e ajustar volume ou brilho. ' +
       'Nesses casos acrescente NO FIM, sem mencionar na parte falada, um marcador: [[ABRIR_PROGRAMA: nome do programa]], ' +
-      '[[ABRIR_SITE: endereco ou nome do site]] ou [[PESQUISAR: termo]]. Nunca use marcador sem ele ter pedido, ' +
-      'nunca para fechar/apagar/executar comandos — só abrir e pesquisar.';
+      '[[ABRIR_SITE: endereco ou nome do site]], [[PESQUISAR: termo]], [[FECHAR: nome do programa ou janela atual]], ' +
+      '[[MINIMIZAR: nome do programa ou janela atual]], [[VOLUME: 0 a 100, aumentar, diminuir, mudo ou desmutar]] ou ' +
+      '[[BRILHO: 0 a 100, aumentar ou diminuir]]. Nunca use marcador sem ele ter pedido e nunca para apagar nada ' +
+      'nem executar comando solto. Fechar é destrutivo: o sistema pede confirmação dele antes de fechar de verdade, ' +
+      'então não diga que já fechou — diga que vai confirmar com ele.';
   }
   // Extrai os marcadores de memória da resposta do Gemini, salva de
   // verdade (local + memoria_kosa via ponte) e devolve o texto limpo
   // pra falar/mostrar, sem os marcadores.
   function processarMemoriasDaResposta(texto) {
     var anotadas = [];
+    var frasesExtras = []; // confirmação do fechar precisa ser falada
     var limpo = String(texto || '').replace(/\[\[(ABRIR_PROGRAMA|ABRIR_SITE|PESQUISAR):\s*([^\]]+)\]\]/gi,
       function (todo, tipo, corpo) {
         try {
           var mapa = { ABRIR_PROGRAMA: 'programa', ABRIR_SITE: 'site', PESQUISAR: 'pesquisa' };
           if (executarAutonomia(mapa[tipo.toUpperCase()], corpo.trim()))
             anotadas.push('autonomia: ' + corpo.trim());
+        } catch (e) {}
+        return '';
+      }).replace(/\[\[(FECHAR|MINIMIZAR|VOLUME|BRILHO):\s*([^\]]+)\]\]/gi,
+      function (todo, tipo, corpo) {
+        try {
+          var t = tipo.toUpperCase(), valorCorpo = corpo.trim();
+          var frase = '';
+          if (t === 'VOLUME' || t === 'BRILHO') {
+            var num = converterNumeroJarvis(limparJarvis(valorCorpo).replace('%', ''));
+            var alvo = isFinite(num)
+              ? String(Math.max(0, Math.min(100, Math.round(num))))
+              : limparJarvis(valorCorpo);
+            frase = executarPc(t.toLowerCase(), alvo,
+              isFinite(num) ? Math.max(0, Math.min(100, Math.round(num))) : undefined);
+          } else {
+            frase = executarPc(t.toLowerCase(), limparAlvoJarvis(limparJarvis(valorCorpo)));
+          }
+          if (frase) {
+            anotadas.push('jarvis: ' + t.toLowerCase() + ' ' + valorCorpo);
+            // Fechar (confirmação) e aviso sem exe vão pra parte falada;
+            // o resto o Gemini já confirmou na resposta dele.
+            if (t === 'FECHAR' || !noExe()) frasesExtras.push(frase);
+          }
         } catch (e) {}
         return '';
       }).replace(/\[\[(MEMORIA|NOTA|ESQUECER):\s*([^\]]+)\]\]/gi,
@@ -766,6 +1595,7 @@
         } catch (e) {}
         return '';
       }).replace(/\n{3,}/g, '\n\n').trim();
+    if (frasesExtras.length) limpo = (limpo ? limpo + ' ' : '') + frasesExtras.join(' ');
     if (anotadas.length) atualizarMemoria();
     return { texto: limpo || texto, anotadas: anotadas };
   }
@@ -820,12 +1650,29 @@
       atualizarMemoria();
     });
   }
-  function perguntar(text) {
+  function perguntar(text, jaRegistrado) {
+    // JARVIS local (v6.0): fechar/minimizar/volume/brilho/mouse/print,
+    // clima, notícias, hora, lembretes, bom dia e voz — antes da API.
+    if (tratarJarvis(text)) return;
+    // Primeira interação do dia: resumo de bom dia; se ele pediu outra
+    // coisa junto, o pedido roda depois da fala do resumo.
+    if (!jaRegistrado && deveResumoPrimeiraInteracao()) {
+      add(text, 'user');
+      if (window.RostoIA) RostoIA.mensagemUsuario(text);
+      estado.textContent = 'processando';
+      resumoBomDia(false).then(function (resumo) {
+        responderJarvis(text, resumo + ' Já vejo o que você pediu, Kaleb.', 'jarvis · bom dia');
+        // o pedido original não se perde: reprocessa após a fala
+        var espera = Math.min(30000, Math.max(4000, resumo.length * 62));
+        setTimeout(function () { perguntar(text, true); }, espera);
+      });
+      return;
+    }
     // Comando de cara: "fica com raiva", "dá um giro" — ela faz e responde
     // falando, na hora, sem gastar API (pedido do Arthur, 29/12/2026).
     var cmd = (window.RostoIA && RostoIA.comando) ? RostoIA.comando(text) : null;
     if (cmd) {
-      add(text, 'user');
+      if (!jaRegistrado) add(text, 'user');
       registrarConversa('usuario', text);
       registrarConversa('kosa', cmd.resposta);
       if (cmd.especial) window.__kosaAcao = { tipo: cmd.especial, em: Date.now() };
@@ -841,7 +1688,7 @@
     if (auto) {
       var confirmacao = executarAutonomia(auto.tipo, auto.alvo);
       if (confirmacao) {
-        add(text, 'user');
+        if (!jaRegistrado) add(text, 'user');
         registrarConversa('usuario', text);
         registrarConversa('kosa', confirmacao);
         if (window.RostoIA) RostoIA.mensagemUsuario(text);
@@ -850,8 +1697,8 @@
         return;
       }
     }
-    if (window.RostoIA) RostoIA.mensagemUsuario(text); // IA do rosto reage à mensagem
-    add(text, 'user'); // só no histórico, não aparece na tela
+    if (!jaRegistrado && window.RostoIA) RostoIA.mensagemUsuario(text); // IA do rosto reage à mensagem
+    if (!jaRegistrado) add(text, 'user'); // só no histórico, não aparece na tela
     estado.textContent = 'processando';
     var feito = function () { estado.textContent = 'aguardando ordens'; };
     if (modoModelo === 'nosso') {
@@ -1041,7 +1888,7 @@
       medidor.stream = stream;
       medidor.ctx = new (window.AudioContext || window.webkitAudioContext)();
       medidor.analisador = medidor.ctx.createAnalyser();
-      medidor.analisador.fftSize = 512;
+      medidor.analisador.fftSize = 2048; // v6.0: maior p/ pitch da voz
       medidor.ctx.createMediaStreamSource(stream).connect(medidor.analisador);
       document.getElementById('nivel-mic').classList.add('ativo');
       var dados = new Uint8Array(medidor.analisador.fftSize);
@@ -1057,6 +1904,7 @@
           soma += v * v;
         }
         var rms = Math.sqrt(soma / dados.length);
+        coletarAmostraVoz(dados, medidor.ctx.sampleRate, rms); // perfil de voz (v6.0)
         // limiar baixo + curva raiz: sussurro já mexe a barrinha
         var nivel = falando ? 0 : Math.min(1, Math.sqrt(Math.max(0, rms - 0.002) * 9)); // v5.9 mais sensível
         suave = Math.max(nivel, suave * 0.82); // sobe na hora, desce macio
@@ -1160,6 +2008,7 @@
     if (watchdog) { clearTimeout(watchdog); watchdog = null; }
     falando = false;
     fimDaFala = Date.now();
+    window.__kosaUltimaRespostaEm = Date.now(); // follow-up 30s daqui
     estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
     atualizarBolha();
     setTimeout(ligarReconhecimento, 800);
