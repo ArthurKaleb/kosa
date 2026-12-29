@@ -411,7 +411,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v5.8</span>
+  <span class="versao" id="versao">v5.9</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -1058,10 +1058,10 @@
         }
         var rms = Math.sqrt(soma / dados.length);
         // limiar baixo + curva raiz: sussurro já mexe a barrinha
-        var nivel = falando ? 0 : Math.min(1, Math.sqrt(Math.max(0, rms - 0.004) * 6));
+        var nivel = falando ? 0 : Math.min(1, Math.sqrt(Math.max(0, rms - 0.002) * 9)); // v5.9 mais sensível
         suave = Math.max(nivel, suave * 0.82); // sobe na hora, desce macio
         barra.style.width = Math.round(suave * 100) + '%';
-        if (suave > 0.12 && escutando && !falando) bolhaMic.classList.add('ouvindo-fala');
+        if (suave > 0.07 && escutando && !falando) bolhaMic.classList.add('ouvindo-fala');
         else if (!parcialAtual) bolhaMic.classList.remove('ouvindo-fala');
       })();
     }).catch(function () { medidor.ligando = false; /* sem medidor, escuta segue */ });
@@ -1085,7 +1085,7 @@
   }
   function agendarResgateParcial() {
     if (parcialTimer) clearTimeout(parcialTimer);
-    parcialTimer = setTimeout(resgatarParcial, 1800); // parou de falar: aproveita
+    parcialTimer = setTimeout(resgatarParcial, 1200); // v5.9: resgate mais rápido (voz baixa)
   }
   function resgatarParcial() {
     var dito = parcialAtual.trim();
@@ -1126,6 +1126,26 @@
   var falaToken = 0;
   var velocidadeFala = 1;   // comando de voz: mais rápido/devagar
   var volumeFala = 1;       // comando de voz: mais alto/baixo
+  // Voz mais alta de verdade (v5.9, pedido do Arthur): audio.volume já
+  // estava no máximo (1). A Faber (blob local) passa por GainNode 1,7x
+  // + compressor/limitador pra subir sem estourar/distorcer.
+  var ctxFala = null;
+  function tocarComGanho(audio) {
+    try {
+      if (!ctxFala) ctxFala = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctxFala.state === 'suspended') ctxFala.resume().catch(function () {});
+      var fonte = ctxFala.createMediaElementSource(audio);
+      var ganho = ctxFala.createGain();
+      ganho.gain.value = 1.7 * volumeFala;
+      var limitador = ctxFala.createDynamicsCompressor();
+      limitador.threshold.value = -12; limitador.knee.value = 6;
+      limitador.ratio.value = 12; limitador.attack.value = 0.002;
+      limitador.release.value = 0.18;
+      fonte.connect(ganho); ganho.connect(limitador);
+      limitador.connect(ctxFala.destination);
+      audio.volume = 1;
+    } catch (e) { audio.volume = Math.min(1, volumeFala); }
+  }
   var audioAtual = null;
   var watchdog = null;
   function pararSons() {
@@ -1185,7 +1205,7 @@
         encodeURIComponent(trecho));
       audioAtual = audio;
       audio.playbackRate = 1.15 * velocidadeFala;
-      audio.volume = volumeFala;
+      audio.volume = Math.min(1, volumeFala); // reserva: máximo do elemento
       var avancou = false;
       var prazo = setTimeout(avancar, 15000);
       function avancar() {
@@ -1333,7 +1353,7 @@
         faberAudio = audio;
         audioAtual = audio;
         audio.playbackRate = 1.12 * velocidadeFala;
-        audio.volume = volumeFala;
+        tocarComGanho(audio); // 1,7x com limitador (v5.9)
         var avancou = false;
         var prazo = setTimeout(avancar, 30000);
         function avancar() {
@@ -1370,8 +1390,8 @@
     }
     if (acao === 'fala-rapida') velocidadeFala = Math.min(1.6, velocidadeFala * 1.25);
     else if (acao === 'fala-devagar') velocidadeFala = Math.max(0.6, velocidadeFala / 1.25);
-    else if (acao === 'volume-alto') volumeFala = Math.min(1, volumeFala + 0.25);
-    else if (acao === 'volume-baixo') volumeFala = Math.max(0.1, volumeFala - 0.25);
+    else if (acao === 'volume-alto') volumeFala = Math.min(1.5, volumeFala + 0.25);
+    else if (acao === 'volume-baixo') volumeFala = Math.max(0.2, volumeFala - 0.25);
     else return false;
     return false;                // confirma falando, já no novo ajuste
   }
@@ -1537,10 +1557,10 @@
     var taxa = whisper.ctx.sampleRate;
     var dur = amostras.length / taxa;
     if (!whisper.gravando) {
-      whisper.ruido = Math.min(0.02, whisper.ruido * 0.95 + rms * 0.05);
+      whisper.ruido = Math.min(0.012, whisper.ruido * 0.97 + rms * 0.03); // v5.9 piso de ruído mais baixo
       whisper.pre.push(new Float32Array(amostras));
-      if (whisper.pre.length > Math.ceil(0.35 / dur)) whisper.pre.shift();
-      if (rms > Math.max(0.012, whisper.ruido * 3.5)) {
+      if (whisper.pre.length > Math.ceil(0.5 / dur)) whisper.pre.shift(); // v5.9 pré-gravação maior: não corta começo baixinho
+      if (rms > Math.max(0.007, whisper.ruido * 2.6)) { // v5.9 começa a gravar falando mais baixo
         whisper.gravando = true; whisper.trechos = whisper.pre; whisper.pre = [];
         whisper.silencio = 0; whisper.inicio = Date.now();
         bolhaMic.classList.add('ouvindo-fala'); estado.textContent = 'ouvindo você';
@@ -1548,7 +1568,7 @@
       return;
     }
     whisper.trechos.push(new Float32Array(amostras));
-    if (rms < Math.max(0.008, whisper.ruido * 2)) whisper.silencio += dur; else whisper.silencio = 0;
+    if (rms < Math.max(0.005, whisper.ruido * 1.6)) whisper.silencio += dur; else whisper.silencio = 0; // v5.9 não corta voz baixa no meio
     var total = (Date.now() - whisper.inicio) / 1000;
     if ((whisper.silencio > 0.65 && total > 0.4) || total > 15) {
       var audio = juntarEDiminuir(whisper.trechos, taxa);
@@ -1568,7 +1588,7 @@
       tudo.set(trechos[i], pos); pos += trechos[i].length;
       for (j = 0; j < trechos[i].length; j++) pico = Math.max(pico, Math.abs(trechos[i][j]));
     }
-    var ganho = pico > 0.01 ? Math.min(4, 0.9 / pico) : 1; // voz baixa sobe, sem estourar
+    var ganho = pico > 0.005 ? Math.min(6, 0.95 / pico) : 1; // v5.9 voz baixa sobe mais, sem estourar
     var passo = taxa / 16000, m = Math.floor(n / passo), saida = new Float32Array(m);
     for (i = 0; i < m; i++) {
       var ini = Math.floor(i * passo), fim = Math.max(ini + 1, Math.floor((i + 1) * passo)), acc = 0;
@@ -1576,10 +1596,10 @@
       saida[i] = Math.max(-1, Math.min(1, acc / (fim - ini) * ganho));
     }
     // apara silêncio das pontas (menos bytes, transcrição mais rápida)
-    var lim = 0.02, a0 = 0, a1 = m;
+    var lim = 0.012, a0 = 0, a1 = m; // v5.9 apara menos as pontas baixinhas
     while (a0 < m && Math.abs(saida[a0]) < lim) a0++;
     while (a1 > a0 && Math.abs(saida[a1 - 1]) < lim) a1--;
-    a0 = Math.max(0, a0 - 1600); a1 = Math.min(m, a1 + 1600); // 0,1s de margem
+    a0 = Math.max(0, a0 - 2400); a1 = Math.min(m, a1 + 2400); // 0,15s de margem
     return saida.subarray(a0, a1);
   }
   function audioParaWavBase64(audio) { // Float32 16 kHz -> WAV PCM16 mono
@@ -1760,9 +1780,9 @@
         // Ganho real pra voz baixa (aqui o áudio passa por nós):
         // amplifica ~2,4x e o compressor segura os picos pra não distorcer.
         var ganho = vosk.ctx.createGain();
-        ganho.gain.value = 2.4;
+        ganho.gain.value = 3.6; // v5.9 escuta mais alta
         var compressor = vosk.ctx.createDynamicsCompressor();
-        compressor.threshold.value = -42;
+        compressor.threshold.value = -48;
         compressor.knee.value = 24;
         compressor.ratio.value = 10;
         compressor.attack.value = 0.003;
@@ -1822,7 +1842,7 @@
       if (parcialAtual) resgatarParcial();
       // terminou / silêncio: religa rápido, sem buraco surdo
       // (NUNCA apos erro fatal)
-      if (escutando && !falando && !erroVozFatal) setTimeout(ligarReconhecimento, 60);
+      if (escutando && !falando && !erroVozFatal) setTimeout(ligarReconhecimento, 30);
     };
     reconhecimento.onerror = function (evento) {
       var fatais = ['not-allowed', 'service-not-allowed', 'network', 'audio-capture', 'language-not-supported'];
