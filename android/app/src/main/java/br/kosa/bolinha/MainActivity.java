@@ -106,6 +106,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        resumida = true;
         BolinhaService.appAberto = true; // entrou no app: bolinha some
         if (!permissoesOk()) {
             mostrarSetup();
@@ -135,8 +136,13 @@ public class MainActivity extends Activity {
         caixa.postDelayed(this::anexar, BolinhaService.instancia == null ? 600 : 0);
     }
 
+    private boolean resumida = false;
+    @Override protected void onDestroy() {
+        relogio.removeCallbacksAndMessages(null); // sem loop vazando
+        super.onDestroy();
+    }
     private void anexar() {
-        if (isFinishing() || !permissoesOk()) return;
+        if (isFinishing() || !resumida || !permissoesOk()) return;
         BolinhaService servico = BolinhaService.instancia;
         if (servico == null) {
             // servico nao nasceu: tenta algumas vezes, sem loop eterno
@@ -151,6 +157,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         super.onPause();
+        resumida = false;
         BolinhaService.appAberto = false;
         // saiu do app (home, recentes, outro app): bolinha aparece —
         // sempre, mesmo se o site ainda nao tinha anexado (v1.4:

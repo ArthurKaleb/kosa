@@ -398,6 +398,14 @@ public class BolinhaService extends Service {
         web.setInitialScale(100);
         s.setUserAgentString(s.getUserAgentString() + " KOSA-Android");
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onReceivedError(WebView v,
+                    WebResourceRequest pedido, android.webkit.WebResourceError erro) {
+                if (pedido != null && pedido.isForMainFrame()) {
+                    ultimoStatus = "site nao carregou (sem rede?) — tentando de novo…";
+                    atualizarNotificacao();
+                    relogio.postDelayed(() -> { if (web != null) web.reload(); }, 4000);
+                }
+            }
             @Override public void onPageFinished(WebView v, String url) {
                 // sincroniza o mudo guardado e entrega frases represadas
                 chamarSite("window.kosaDefinirMutado && window.kosaDefinirMutado(" + mutada + ")");
