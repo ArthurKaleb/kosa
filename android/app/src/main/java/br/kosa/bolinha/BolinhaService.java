@@ -30,6 +30,7 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.ValueCallback;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -72,6 +73,12 @@ public class BolinhaService extends Service {
     private final Handler relogio = new Handler(Looper.getMainLooper());
     private TextToSpeech tts; private boolean ttsPronto=false;
     private FrameLayout telaCara; private MascoteView caraGrande;
+    private String ultimaParcial = "";
+    private long ultimoInicioOuvido = 0;
+    private int falhasOuvido = 0;
+    private String ultimoStatus = "ouvindo";
+    private final java.util.ArrayDeque<String> filaFrases = new java.util.ArrayDeque<>();
+    private boolean entregando = false;
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
@@ -79,6 +86,7 @@ public class BolinhaService extends Service {
         super.onCreate();
         rodando = true;
         instancia = this;
+        mutada = getSharedPreferences("kosa", MODE_PRIVATE).getBoolean("mutada", false);
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         virarPrimeiroPlano();
         criarWeb();
@@ -86,7 +94,9 @@ public class BolinhaService extends Service {
         criarBolinha();
         criarTts();
         criarReconhecedor();
+        if (bolinha != null) bolinha.setMutada(mutada);
         relogio.postDelayed(this::ligarOuvido, 1200);
+        relogio.postDelayed(this::vigia, 3000);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -94,7 +104,7 @@ public class BolinhaService extends Service {
         if (ACAO_ABRIR_SITE.equals(acao)) abrirSite();
         else if (ACAO_MUTAR.equals(acao)) alternarMudo();
         else if (ACAO_SAIR.equals(acao)) stopSelf();
-        return START_NOT_STICKY;
+        return START_STICKY; // sistema matou? ele mesmo religa
     }
 
     @Override public void onDestroy() {
@@ -109,6 +119,53 @@ public class BolinhaService extends Service {
         if (tts != null) { tts.stop(); tts.shutdown(); }
         if (web != null) web.destroy();
         super.onDestroy();
+    }
+
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        // Arthur fechou o app nos recentes: a bolinha NAO morre junto.
+        super.onTaskRemoved(rootIntent);
+        appAberto = false;
+        garantirBolinha();
+        ligarOuvido();
+    }
+
+    // Vigia (v1.4, Arthur: bolinha sumiu e nunca mais voltou):
+    // a cada 4s confere o mundo real e conserta — bolinha fora do app
+    // sempre visivel e dentro da tela, dentro do app sempre fora,
+    // ouvido religado se morreu calado.
+    private void vigia() {
+        try {
+            if (appAberto) {
+                if (bolinha != null && bolinha.getParent() != null)
+                    wm.removeView(bolinha);
+            } else if (telaCara == null) {
+                garantirBolinha();
+            }
+            if (!mutada && !falando && ouvidoLigado) {
+                if (!reconhecendo) ligarOuvido();
+                else if (System.currentTimeMillis() - ultimoInicioOuvido > 25000) {
+                    pararOuvido(); // reconhecedor travado sem responder
+                    relogio.postDelayed(this::ligarOuvido, 500);
+                }
+            }
+            entregarProxima();
+        } catch (Exception ignored) {}
+        relogio.postDelayed(this::vigia, 4000);
+    }
+
+    private void garantirBolinha() {
+        if (bolinha == null || appAberto || telaCara != null) return;
+        int largura = getResources().getDisplayMetrics().widthPixels;
+        int altura = getResources().getDisplayMetrics().heightPixels;
+        paramsBolinha.x = Math.max(0, Math.min(paramsBolinha.x, largura - dp(64)));
+        paramsBolinha.y = Math.max(0, Math.min(paramsBolinha.y, altura - dp(64)));
+        try {
+            if (bolinha.getParent() == null) wm.addView(bolinha, paramsBolinha);
+            else wm.updateViewLayout(bolinha, paramsBolinha);
+        } catch (Exception e) {
+            ultimoStatus = "sem permissao de sobrepor — abra o app";
+            atualizarNotificacao();
+        }
     }
 
     // ---------- primeiro plano / notificacao ----------
@@ -132,7 +189,7 @@ public class BolinhaService extends Service {
             PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, "kosa")
             .setContentTitle(mutada ? "KOSA em silencio" : "KOSA ouvindo")
-            .setContentText("Toque na bolinha para "
+            .setContentText(ultimoStatus + " · toque na bolinha para "
                 + (mutada ? "voltar a ouvir" : "silenciar")
                 + " · toque duplo abre o site")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -161,7 +218,13 @@ public class BolinhaService extends Service {
         s.setDomStorageEnabled(true); // chaves e memoria ficam salvas aqui
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setUserAgentString(s.getUserAgentString() + " KOSA-Android");
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView v, String url) {
+                // sincroniza o mudo guardado e entrega frases represadas
+                chamarSite("window.kosaDefinirMutado && window.kosaDefinirMutado(" + mutada + ")");
+                entregarProxima();
+            }
+        });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public void onPermissionRequest(PermissionRequest pedido) {
                 pedido.grant(pedido.getResources());
@@ -198,6 +261,30 @@ public class BolinhaService extends Service {
 
     private void chamarSite(String js) {
         if (web != null) web.evaluateJavascript(js, null);
+    }
+
+    // Frase transcrita nunca se perde calada (v1.4): fila com
+    // confirmacao do site; sem confirmacao (pagina carregando),
+    // tenta de novo. Status aparece na notificacao.
+    private void enfileirarFrase(String dito) {
+        filaFrases.addLast(dito);
+        ultimoStatus = "ouviu: \"" + (dito.length() > 40 ? dito.substring(0, 40) + "…" : dito) + "\"";
+        atualizarNotificacao();
+        entregarProxima();
+    }
+
+    private void entregarProxima() {
+        if (entregando || filaFrases.isEmpty() || web == null) return;
+        entregando = true;
+        final String dito = filaFrases.peekFirst();
+        web.evaluateJavascript(
+            "(window.kosaOuviu && window.kosaOuviu(" + JSONObject.quote(dito) + ")) ? 'ok' : 'nao'",
+            valor -> {
+                entregando = false;
+                if (valor != null && valor.contains("ok")) filaFrases.pollFirst();
+                else relogio.postDelayed(this::entregarProxima, 900);
+                if (!filaFrases.isEmpty()) relogio.postDelayed(this::entregarProxima, 300);
+            });
     }
 
     // ---------- bolinha ----------
@@ -276,11 +363,14 @@ public class BolinhaService extends Service {
                 return false;
             }
         });
-        if (!appAberto) wm.addView(bolinha, paramsBolinha);
+        wm.addView(bolinha, paramsBolinha); // vigia tira se o app estiver aberto
     }
 
     private void alternarMudo() {
         mutada = !mutada;
+        getSharedPreferences("kosa", MODE_PRIVATE).edit()
+            .putBoolean("mutada", mutada).apply();
+        ultimoStatus = mutada ? "em silencio" : "ouvindo";
         if (bolinha != null) bolinha.setMutada(mutada);
         if (caraGrande != null) caraGrande.setMutada(mutada);
         chamarSite("window.kosaDefinirMutado && window.kosaDefinirMutado(" + mutada + ")");
@@ -315,9 +405,9 @@ public class BolinhaService extends Service {
     /** Activity fechou/foi pra tras: WebView vive escondida, bolinha aparece. */
     public void soltarSite() {
         appAberto = false;
-        esconderWeb();
-        if (bolinha != null && bolinha.getParent() == null && telaCara == null)
-            wm.addView(bolinha, paramsBolinha);
+        try { esconderWeb(); } catch (Exception ignored) {}
+        garantirBolinha();
+        ligarOuvido();
     }
 
     // Toque duplo na bolinha (Arthur 29/12): ocupa a tela toda, fundo
@@ -438,18 +528,35 @@ public class BolinhaService extends Service {
                 reconhecendo = false;
                 ArrayList<String> frases = resultados.getStringArrayList(
                     SpeechRecognizer.RESULTS_RECOGNITION);
-                if (frases != null && !frases.isEmpty()) {
-                    String dito = frases.get(0).trim();
-                    if (!dito.isEmpty() && !mutada && !falando) {
-                        chamarSite("window.kosaOuviu && window.kosaOuviu("
-                            + JSONObject.quote(dito) + ")");
-                    }
-                }
+                falhasOuvido = 0;
+                String dito = (frases != null && !frases.isEmpty())
+                    ? frases.get(0).trim() : ultimaParcial.trim();
+                ultimaParcial = "";
+                if (!dito.isEmpty() && !mutada) enfileirarFrase(dito);
                 relogio.postDelayed(BolinhaService.this::ligarOuvido, 350);
             }
             @Override public void onError(int erro) {
                 reconhecendo = false;
-                if (erro == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) return;
+                // resgate: ouviu parcial mas o reconhecedor desistiu
+                if ((erro == SpeechRecognizer.ERROR_NO_MATCH
+                        || erro == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                        && !ultimaParcial.trim().isEmpty() && !mutada) {
+                    enfileirarFrase(ultimaParcial.trim());
+                }
+                ultimaParcial = "";
+                if (erro == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                    ultimoStatus = "sem permissao de microfone — abra o app";
+                    atualizarNotificacao();
+                    relogio.postDelayed(BolinhaService.this::ligarOuvido, 8000);
+                    return;
+                }
+                falhasOuvido++;
+                if (falhasOuvido >= 6) { // reconhecedor quebrado: recria
+                    falhasOuvido = 0;
+                    try { reconhecedor.destroy(); } catch (Exception ignored) {}
+                    reconhecedor = null;
+                    criarReconhecedor();
+                }
                 long espera = erro == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ? 900 : 400;
                 relogio.postDelayed(BolinhaService.this::ligarOuvido, espera);
             }
@@ -458,7 +565,12 @@ public class BolinhaService extends Service {
             @Override public void onBeginningOfSpeech() {}
             @Override public void onRmsChanged(float rms) {}
             @Override public void onBufferReceived(byte[] b) {}
-            @Override public void onPartialResults(Bundle p) {}
+            @Override public void onPartialResults(Bundle p) {
+                ArrayList<String> parciais = p.getStringArrayList(
+                    SpeechRecognizer.RESULTS_RECOGNITION);
+                if (parciais != null && !parciais.isEmpty())
+                    ultimaParcial = parciais.get(0);
+            }
             @Override public void onEvent(int tipo, Bundle p) {}
         });
     }
@@ -471,10 +583,14 @@ public class BolinhaService extends Service {
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "pt-BR");
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900);
         i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
         try {
             reconhecedor.startListening(i);
             reconhecendo = true;
+            ultimoInicioOuvido = System.currentTimeMillis();
         } catch (Exception e) {
             reconhecendo = false;
             relogio.postDelayed(this::ligarOuvido, 1200);

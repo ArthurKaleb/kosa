@@ -65,8 +65,10 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         BolinhaService.appAberto = false;
-        // saiu do app (home, recentes, outro app): bolinha aparece
-        if (siteNaTela && BolinhaService.instancia != null) {
+        // saiu do app (home, recentes, outro app): bolinha aparece —
+        // sempre, mesmo se o site ainda nao tinha anexado (v1.4:
+        // antes, sem siteNaTela, a bolinha nunca mais voltava)
+        if (BolinhaService.instancia != null) {
             BolinhaService.instancia.soltarSite();
         }
         siteNaTela = false;

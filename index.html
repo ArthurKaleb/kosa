@@ -402,7 +402,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v6.5</span>
+  <span class="versao" id="versao">v6.6</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -2326,6 +2326,7 @@
     window.__kosaUltimaRespostaEm = Date.now(); // follow-up 30s daqui
     estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
     atualizarBolha();
+    if (modoApp && window.kosaEntregarFilaApp) setTimeout(window.kosaEntregarFilaApp, 400);
     setTimeout(ligarReconhecimento, 800);
   }
   function armarWatchdog(token, texto) {
@@ -3058,10 +3059,29 @@
   bolhaMic.addEventListener('click', alternarMicrofone);
   if (modoApp) {
     // Frase transcrita pelo reconhecedor nativo do Android.
+    // v6.6 (Arthur: ouvia mas nao transcrevia nem ia pro historico):
+    // o estado de mudo dessincronizava — bolinha desmutada ouvindo,
+    // site com escutando=false (localStorage antigo) descartava a
+    // frase em silencio. Agora a frase que chega PROVA que a bolinha
+    // esta desmutada: religa o escutando e entrega. Falando, enfileira
+    // em vez de descartar. Retorna true = entregue (app confirma).
+    var filaApp = [];
     window.kosaOuviu = function (texto) {
       var dito = String(texto || '').trim();
-      if (!dito || !escutando || falando || ehEco(dito)) return;
+      if (!dito || ehEco(dito)) return false;
+      if (!escutando) {
+        escutando = true;
+        try { localStorage.setItem('kosa-microfone', '1'); } catch (e) {}
+        estado.textContent = 'escutando';
+        atualizarBolha();
+      }
+      if (falando) { filaApp.push(dito); return true; }
       perguntar(dito);
+      return true;
+    };
+    window.kosaEntregarFilaApp = function () {
+      if (falando || !filaApp.length) return;
+      perguntar(filaApp.shift());
     };
     // Clique na bolinha flutuante: silencioso / volta a ouvir.
     window.kosaDefinirMutado = function (mutado) {
@@ -3141,7 +3161,7 @@
 
   // Se ele já tinha ligado o microfone antes, tenta religar sozinha
   try {
-    if ((localStorage.getItem('kosa-microfone') === '1' || (modoApp && localStorage.getItem('kosa-microfone') !== '0')) && (Reconhecimento || modoDesktop || modoApp)) {
+    if ((localStorage.getItem('kosa-microfone') === '1' || modoApp) && (Reconhecimento || modoDesktop || modoApp)) {
       escutando = true;
       atualizarBolha();
       if (!modoApp) ligarMedidor();
