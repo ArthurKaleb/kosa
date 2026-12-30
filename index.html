@@ -402,7 +402,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v6.9</span>
+  <span class="versao" id="versao">v7.0</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -2454,11 +2454,13 @@
   }
   document.addEventListener('pointerdown', function () { carregarFaber(); }, { once: true });
   document.addEventListener('keydown', function () { carregarFaber(); }, { once: true });
-  if (modoDesktop || modoPapelChrome || modoApp) carregarFaber(); // v6.7: app tambem usa Faber (Arthur: bolinha com voz do Google, dentro do app Faber) // pre-carrega: papel offscreen nao recebe clique/tecla
+  if (modoDesktop || modoPapelChrome) carregarFaber(); // v7.0: no app NAO carrega Faber (WASM no celular travava a fila e ela ficava muda)
   // v4.0 latencia: pre-carrega a Faber assim que a pagina fica ociosa,
   // sem esperar clique/tecla (modelo ~95 MB baixa 1x e fica em cache).
-  if (window.requestIdleCallback) requestIdleCallback(function () { carregarFaber(); }, { timeout: 2500 });
-  else setTimeout(carregarFaber, 1200);
+  if (!modoApp) { // v7.0: app nao baixa a Faber
+    if (window.requestIdleCallback) requestIdleCallback(function () { carregarFaber(); }, { timeout: 2500 });
+    else setTimeout(carregarFaber, 1200);
+  }
 
   var faberCache = new Map(); // v4.0: trecho repetido nao regenera
   function dividirFala(texto) {
@@ -2603,6 +2605,29 @@
     if (!vozLiberada) return;
     pararSons();
     var token = iniciarFala(texto);
+    // v7.0 AUDITORIA (Arthur: "analisa direito, nao responde por
+    // audio" dentro do app): caminho simplificado e confiavel.
+    // Fora: Faber WASM (95MB, predict travando a fila no celular),
+    // MediaPlayer e espera de 4s. Dentro do app quem fala e a voz
+    // nativa do Android DIRETO, no canal de midia, com confirmacao
+    // de inicio (kosaInicioFalaApp). Sem confirmacao em 2,5s ou com
+    // erro, cai pra reserva de audio do Google na hora — nunca muda.
+    if (modoApp && window.KosaApp && window.KosaApp.falarTexto) {
+      estado.textContent = 'falando…';
+      statusApp('falando: "' + String(texto).slice(0, 40) + '"');
+      window.__kosaFalaApp = { token: token, texto: String(texto), confirmada: false };
+      try { window.KosaApp.falarTexto(String(texto), token); }
+      catch (e) { falarReserva(texto, token); return; }
+      setTimeout(function () {
+        var f = window.__kosaFalaApp;
+        if (f && f.token === token && token === falaToken && !f.confirmada) {
+          estado.textContent = 'voz do aparelho não respondeu — reserva';
+          statusApp('voz nativa sem confirmacao — usando reserva');
+          falarReserva(texto, token);
+        }
+      }, 2500);
+      return;
+    }
     // App Android (v6.7, Arthur): dentro do app a Faber sai normal,
     // mas a bolinha falava com a voz do Google (TTS nativo). Agora a
     // Faber gera o audio aqui e quem TOCA e o app nativo (MediaPlayer,
@@ -3187,7 +3212,25 @@
       if (!!mutado === !escutando) return;
       alternarMicrofone();
     };
-    window.kosaFimFalaApp = function (token) { encerrarFala(Number(token)); };
+    window.kosaFimFalaApp = function (token) {
+      if (window.__kosaFalaApp && window.__kosaFalaApp.token === Number(token))
+        window.__kosaFalaApp.confirmada = true; // fim confirmado: sem reserva tardia
+      encerrarFala(Number(token));
+    };
+    // v7.0 diagnostico na tela: o nativo confirma que COMECOU a falar
+    window.kosaInicioFalaApp = function (token) {
+      if (window.__kosaFalaApp && window.__kosaFalaApp.token === Number(token))
+        window.__kosaFalaApp.confirmada = true;
+      if (Number(token) === falaToken) estado.textContent = 'falando';
+    };
+    window.kosaErroFalaApp = function (token, codigo) {
+      var f = window.__kosaFalaApp;
+      if (!f || f.token !== Number(token) || Number(token) !== falaToken) return;
+      f.confirmada = true;
+      estado.textContent = 'voz do aparelho falhou (' + codigo + ') — reserva';
+      statusApp('erro de voz ' + codigo + ' — usando reserva');
+      falarReserva(f.texto, Number(token));
+    };
     window.kosaFimTrechoApp = function (id) {
       var cb = window.__kosaTrechosApp && window.__kosaTrechosApp[id];
       if (cb) cb();

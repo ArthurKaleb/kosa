@@ -15,6 +15,8 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.speech.tts.TextToSpeech;
 import android.util.Base64;
@@ -78,6 +80,7 @@ public class BolinhaService extends Service {
     private boolean reconhecendo = false;
     private final Handler relogio = new Handler(Looper.getMainLooper());
     private TextToSpeech tts; private boolean ttsPronto=false;
+    private String falaPendente; private int tokenPendente; // v1.9: fala pedida antes do TTS nascer nao se perde
     private MediaPlayer tocador; // audio da Faber tocado pelo nativo (v1.5)
     private boolean caraAberta = false; private MascoteView caraGrande;
     private LinearLayout alvoSair; private TextView alvoCirculo;
@@ -625,35 +628,123 @@ public class BolinhaService extends Service {
 
     // Voz audivel no app (Arthur 29/12: ouvia e so respondia por texto).
     // Faber WASM/reserva nao saiam na WebView; TTS nativo pt-BR sai.
+    // v1.9 AUDITORIA DE AUDIO (Arthur: "analisa direito, nao responde
+    // por audio" dentro do app). Causas encontradas e corrigidas:
+    // 1) TTS e MediaPlayer usavam o canal de assistente, que em
+    //    varios Android tem volume PROPRIO e pode estar mudo mesmo
+    //    com o volume de midia alto — ela "falava" no canal mudo.
+    //    Agora tudo sai no canal de MIDIA (USAGE_MEDIA).
+    // 2) Fala pedida antes do TTS terminar de nascer era descartada
+    //    com "fim" falso (silencio). Agora fica pendente e sai assim
+    //    que o TTS fica pronto.
+    // 3) speak() retornando erro era ignorado: silencio sem aviso.
+    //    Agora confirma inicio ao site (kosaInicioFalaApp), erro vai
+    //    pro site (kosaErroFalaApp) e ele cai pra reserva na hora.
+    // 4) Sem foco de audio, outro app/reconhecedor podia abafar.
+    private AudioFocusRequest focoAudio;
+    private void pedirFocoAudio() {
+        try {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            focoAudio = new AudioFocusRequest.Builder(
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .build();
+            am.requestAudioFocus(focoAudio);
+        } catch (Exception ignored) {}
+    }
     private void criarTts() {
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
                 int r = tts.setLanguage(new Locale("pt", "BR"));
+                if (r == TextToSpeech.LANG_MISSING_DATA
+                        || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    r = tts.setLanguage(Locale.getDefault());
+                }
                 ttsPronto = r != TextToSpeech.LANG_MISSING_DATA
                          && r != TextToSpeech.LANG_NOT_SUPPORTED;
                 tts.setSpeechRate(1.05f);
+                tts.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+                ultimoStatus = ttsPronto ? "voz pronta" : "voz do aparelho indisponivel";
+                atualizarNotificacao();
+                if (ttsPronto && falaPendente != null) {
+                    String t = falaPendente; int tk = tokenPendente;
+                    falaPendente = null;
+                    falarNativo(t, tk);
+                } else if (!ttsPronto && falaPendente != null) {
+                    int tk = tokenPendente; falaPendente = null;
+                    chamarSite("window.kosaErroFalaApp && window.kosaErroFalaApp("
+                        + tk + ", 'sem-voz')");
+                }
+            } else {
+                ultimoStatus = "voz do aparelho falhou ao iniciar (" + status + ")";
+                atualizarNotificacao();
+                if (falaPendente != null) {
+                    int tk = tokenPendente; falaPendente = null;
+                    chamarSite("window.kosaErroFalaApp && window.kosaErroFalaApp("
+                        + tk + ", 'init-" + status + "')");
+                }
             }
         });
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-            @Override public void onStart(String id) {}
+            @Override public void onStart(String id) {
+                relogio.post(() -> {
+                    ultimoStatus = "falando";
+                    atualizarNotificacao();
+                    chamarSite("window.kosaInicioFalaApp && window.kosaInicioFalaApp(" + id + ")");
+                });
+            }
             @Override public void onDone(String id) { fimFala(id); }
-            @Override public void onError(String id) { fimFala(id); }
+            @Override public void onError(String id) { erroFala(id, -1); }
+            @Override public void onError(String id, int codigo) { erroFala(id, codigo); }
             private void fimFala(String id) {
                 relogio.post(() -> chamarSite(
                     "window.kosaFimFalaApp && window.kosaFimFalaApp(" + id + ")"));
+            }
+            private void erroFala(String id, int codigo) {
+                relogio.post(() -> {
+                    ultimoStatus = "erro de voz " + codigo + " — reserva";
+                    atualizarNotificacao();
+                    chamarSite("window.kosaErroFalaApp && window.kosaErroFalaApp("
+                        + id + ", " + codigo + ")");
+                });
             }
         });
     }
 
     private void falarNativo(String texto, int token) {
-        if (tts == null || !ttsPronto || texto == null || texto.trim().isEmpty()) {
-            // sem TTS: avisa o fim pro site nao travar esperando
+        if (texto == null || texto.trim().isEmpty()) {
             chamarSite("window.kosaFimFalaApp && window.kosaFimFalaApp(" + token + ")");
             return;
         }
+        if (tts == null || !ttsPronto) {
+            falaPendente = texto; tokenPendente = token;
+            ultimoStatus = "preparando a voz…";
+            atualizarNotificacao();
+            if (tts == null) criarTts();
+            relogio.postDelayed(() -> {
+                if (falaPendente != null && tokenPendente == token && !ttsPronto) {
+                    falaPendente = null;
+                    chamarSite("window.kosaErroFalaApp && window.kosaErroFalaApp("
+                        + token + ", 'demorou')");
+                }
+            }, 6000);
+            return;
+        }
+        pararOuvido(); // nao ouve a si mesma
+        pedirFocoAudio();
         Bundle opcoes = new Bundle();
         opcoes.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
-        tts.speak(texto, TextToSpeech.QUEUE_FLUSH, opcoes, String.valueOf(token));
+        int r = tts.speak(texto, TextToSpeech.QUEUE_FLUSH, opcoes, String.valueOf(token));
+        if (r == TextToSpeech.ERROR) {
+            ultimoStatus = "voz recusou falar — reserva";
+            atualizarNotificacao();
+            chamarSite("window.kosaErroFalaApp && window.kosaErroFalaApp("
+                + token + ", 'speak')");
+        }
     }
 
     private void pararTocador() {
@@ -674,7 +765,7 @@ public class BolinhaService extends Service {
             }
             tocador = new MediaPlayer();
             tocador.setAudioAttributes(new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
             tocador.setDataSource(arquivo.getAbsolutePath());
             tocador.setOnCompletionListener(mp -> {
