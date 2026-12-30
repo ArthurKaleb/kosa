@@ -98,7 +98,7 @@ public class MainActivity extends Activity {
             + "a bolinha dela fica no cantinho, sobre os outros aplicativos, ouvindo.\n\n"
             + "• Toque na bolinha: silencioso / volta a ouvir\n"
             + "• Arrastar: move a bolinha (ela fica onde você deixar)\n"
-            + "• Toque duplo: tela toda preta, só a cara dela\n"
+            + "• Toque duplo: tela toda preta, só a cara dela (um toque sai)\n"
             + "• Segurar: abre o app de novo\n\n"
             + "Para isso o Android pede o microfone e a permissão "
             + "\"exibir sobre outros apps\" — ela serve só para desenhar a bolinha.");

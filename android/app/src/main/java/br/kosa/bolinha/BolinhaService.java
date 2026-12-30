@@ -13,7 +13,12 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.speech.tts.TextToSpeech;
+import android.util.Base64;
+import java.io.File;
+import java.io.FileOutputStream;
 import android.speech.tts.UtteranceProgressListener;
 import java.util.Locale;
 import android.speech.RecognitionListener;
@@ -72,6 +77,7 @@ public class BolinhaService extends Service {
     private boolean reconhecendo = false;
     private final Handler relogio = new Handler(Looper.getMainLooper());
     private TextToSpeech tts; private boolean ttsPronto=false;
+    private MediaPlayer tocador; // audio da Faber tocado pelo nativo (v1.5)
     private FrameLayout telaCara; private MascoteView caraGrande;
     private String ultimaParcial = "";
     private long ultimoInicioOuvido = 0;
@@ -116,6 +122,7 @@ public class BolinhaService extends Service {
         fecharCara();
         if (bolinha != null && bolinha.getParent() != null) wm.removeView(bolinha);
         if (bolinha != null) bolinha.encerrar();
+        pararTocador();
         if (tts != null) { tts.stop(); tts.shutdown(); }
         if (web != null) web.destroy();
         super.onDestroy();
@@ -191,7 +198,7 @@ public class BolinhaService extends Service {
             .setContentTitle(mutada ? "KOSA em silencio" : "KOSA ouvindo")
             .setContentText(ultimoStatus + " · toque na bolinha para "
                 + (mutada ? "voltar a ouvir" : "silenciar")
-                + " · toque duplo abre o site")
+                + " · toque duplo: cara em tela cheia (toque para sair)")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentIntent(abrir)
             .addAction(new Notification.Action.Builder(null,
@@ -246,7 +253,13 @@ public class BolinhaService extends Service {
             relogio.post(() -> falarNativo(texto, token));
         }
         @JavascriptInterface public void pararFala(boolean v) {
-            relogio.post(() -> { if (tts != null) tts.stop(); });
+            relogio.post(() -> { if (tts != null) tts.stop(); pararTocador(); });
+        }
+        // v1.5 (Arthur: bolinha com voz do Google, dentro do app Faber):
+        // o site gera o audio da Faber e o nativo toca — audivel dentro
+        // e fora do app. TTS nativo virou so reserva.
+        @JavascriptInterface public void tocarAudio(String base64, String id) {
+            relogio.post(() -> tocarAudioFaber(base64, id));
         }
         @JavascriptInterface public void falando(boolean esta) {
             relogio.post(() -> {
@@ -411,60 +424,104 @@ public class BolinhaService extends Service {
     }
 
     // Toque duplo na bolinha (Arthur 29/12): ocupa a tela toda, fundo
-    // preto, so a cara dela grande. Toque duplo de novo (ou segurar)
-    // volta pra bolinha; clique simples muta/desmuta igual.
+    // preto, so a cara dela grande. v1.5 (Arthur: "nao consigo sair,
+    // cobre a tela toda"): sair e FACIL — um toque em qualquer lugar,
+    // botao X no canto, botao/gesto voltar, ou arrastar pra baixo.
+    // Sem FLAG_LAYOUT_NO_LIMITS: nao cobre barra de status/navegacao,
+    // entao home e voltar do sistema continuam alcancaveis.
     private void abrirCara() {
         if (telaCara != null) return;
         if (bolinha != null && bolinha.getParent() != null) wm.removeView(bolinha);
         telaCara = new FrameLayout(this);
         telaCara.setBackgroundColor(Color.BLACK);
+        telaCara.setFocusable(true);
+        telaCara.setFocusableInTouchMode(true);
         caraGrande = new MascoteView(this);
         caraGrande.setMutada(mutada); caraGrande.setFalando(falando);
+        caraGrande.setClickable(false);
+        caraGrande.setFocusable(false);
         int lado = Math.min(getResources().getDisplayMetrics().widthPixels,
                             getResources().getDisplayMetrics().heightPixels);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(lado, lado);
         lp.gravity = Gravity.CENTER;
         telaCara.addView(caraGrande, lp);
+
+        // X visivel no canto: saida obvia
+        TextView fechar = new TextView(this);
+        fechar.setText("\u2715");
+        fechar.setTextColor(0xFFAAAAAA);
+        fechar.setTextSize(26);
+        fechar.setPadding(dp(22), dp(14), dp(22), dp(14));
+        fechar.setOnClickListener(v -> fecharCara());
+        FrameLayout.LayoutParams lpX = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT);
+        lpX.gravity = Gravity.TOP | Gravity.END;
+        telaCara.addView(fechar, lpX);
+
+        // dica discreta embaixo
+        TextView dica = new TextView(this);
+        dica.setText("toque para sair");
+        dica.setTextColor(0xFF666666);
+        dica.setTextSize(14);
+        dica.setPadding(dp(16), dp(10), dp(16), dp(18));
+        FrameLayout.LayoutParams lpDica = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT);
+        lpDica.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        telaCara.addView(dica, lpDica);
+
+        // um toque em qualquer lugar sai; arrastar pra baixo tambem
         telaCara.setOnTouchListener(new View.OnTouchListener() {
-            private long ultimoToque; private final Runnable segurar = () -> fecharCara();
+            private float inicioY;
             @Override public boolean onTouch(View v, MotionEvent e) {
                 if (e.getAction() == MotionEvent.ACTION_DOWN) {
-                    relogio.postDelayed(segurar, 600);
-                } else if (e.getAction() == MotionEvent.ACTION_UP) {
-                    relogio.removeCallbacks(segurar);
-                    long agora = System.currentTimeMillis();
-                    if (agora - ultimoToque < 350) { ultimoToque = 0; fecharCara(); }
-                    else {
-                        ultimoToque = agora;
-                        relogio.postDelayed(() -> {
-                            if (ultimoToque != 0) { ultimoToque = 0; alternarMudo();
-                                if (caraGrande != null) caraGrande.setMutada(mutada); }
-                        }, 360);
-                    }
-                } else if (e.getAction() == MotionEvent.ACTION_CANCEL) {
-                    relogio.removeCallbacks(segurar);
+                    inicioY = e.getRawY();
+                    return true;
+                }
+                if (e.getAction() == MotionEvent.ACTION_UP) {
+                    fecharCara(); // toque simples = sair, sem confusao
+                    return true;
+                }
+                if (e.getAction() == MotionEvent.ACTION_MOVE
+                        && e.getRawY() - inicioY > dp(90)) {
+                    fecharCara();
+                    return true;
                 }
                 return true;
             }
+        });
+        // botao voltar fecha a cara (janela focavel recebe a tecla)
+        telaCara.setOnKeyListener((v, codigo, evento) -> {
+            if (codigo == KeyEvent.KEYCODE_BACK
+                    && evento.getAction() == KeyEvent.ACTION_UP) {
+                fecharCara();
+                return true;
+            }
+            return false;
         });
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            0, // focavel (voltar funciona) e sem cobrir as barras do sistema
             PixelFormat.OPAQUE);
-        wm.addView(telaCara, params);
+        try {
+            wm.addView(telaCara, params);
+            telaCara.requestFocus();
+        } catch (Exception e) {
+            telaCara = null; caraGrande = null;
+            garantirBolinha();
+        }
     }
 
     private void fecharCara() {
-        if (telaCara == null) return;
-        if (caraGrande != null) caraGrande.encerrar();
-        if (telaCara.getParent() != null) wm.removeView(telaCara);
+        if (telaCara == null) { garantirBolinha(); return; }
+        try { if (caraGrande != null) caraGrande.encerrar(); } catch (Exception ignored) {}
+        try { if (telaCara.getParent() != null) wm.removeView(telaCara); }
+        catch (Exception ignored) {}
         telaCara = null; caraGrande = null;
-        if (!appAberto && bolinha != null && bolinha.getParent() == null)
-            wm.addView(bolinha, paramsBolinha);
+        garantirBolinha(); // bolinha volta no cantinho, sempre
     }
 
     // Voz audivel no app (Arthur 29/12: ouvia e so respondia por texto).
@@ -498,6 +555,47 @@ public class BolinhaService extends Service {
         Bundle opcoes = new Bundle();
         opcoes.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
         tts.speak(texto, TextToSpeech.QUEUE_FLUSH, opcoes, String.valueOf(token));
+    }
+
+    private void pararTocador() {
+        if (tocador != null) {
+            try { tocador.stop(); } catch (Exception ignored) {}
+            try { tocador.release(); } catch (Exception ignored) {}
+            tocador = null;
+        }
+    }
+
+    private void tocarAudioFaber(String base64, String id) {
+        pararTocador();
+        try {
+            byte[] dados = Base64.decode(base64, Base64.DEFAULT);
+            File arquivo = new File(getCacheDir(), "faber-trecho.wav");
+            try (FileOutputStream saida = new FileOutputStream(arquivo)) {
+                saida.write(dados);
+            }
+            tocador = new MediaPlayer();
+            tocador.setAudioAttributes(new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+            tocador.setDataSource(arquivo.getAbsolutePath());
+            tocador.setOnCompletionListener(mp -> {
+                pararTocador();
+                chamarSite("window.kosaFimTrechoApp && window.kosaFimTrechoApp('"
+                    + id + "')");
+            });
+            tocador.setOnErrorListener((mp, qual, extra) -> {
+                pararTocador();
+                chamarSite("window.kosaFimTrechoApp && window.kosaFimTrechoApp('"
+                    + id + "')");
+                return true;
+            });
+            tocador.prepare();
+            tocador.start();
+        } catch (Exception e) {
+            pararTocador();
+            chamarSite("window.kosaFimTrechoApp && window.kosaFimTrechoApp('"
+                + id + "')");
+        }
     }
 
     private void esconderWeb() {

@@ -402,7 +402,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v6.6</span>
+  <span class="versao" id="versao">v6.7</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -2447,7 +2447,7 @@
   }
   document.addEventListener('pointerdown', function () { carregarFaber(); }, { once: true });
   document.addEventListener('keydown', function () { carregarFaber(); }, { once: true });
-  if (modoDesktop || modoPapelChrome) carregarFaber(); // app: TTS nativo, sem baixar Faber // pre-carrega: papel offscreen nao recebe clique/tecla
+  if (modoDesktop || modoPapelChrome || modoApp) carregarFaber(); // v6.7: app tambem usa Faber (Arthur: bolinha com voz do Google, dentro do app Faber) // pre-carrega: papel offscreen nao recebe clique/tecla
   // v4.0 latencia: pre-carrega a Faber assim que a pagina fica ociosa,
   // sem esperar clique/tecla (modelo ~95 MB baixa 1x e fica em cache).
   if (window.requestIdleCallback) requestIdleCallback(function () { carregarFaber(); }, { timeout: 2500 });
@@ -2498,7 +2498,12 @@
       if (faberDesligada) faberPronta = false;
       // fala o que ainda não foi dito pela reserva, sem repetir o começo
       var restante = frases.slice(indice).join(' ');
-      if (restante) {
+      if (restante && modoApp && window.KosaApp && window.KosaApp.falarTexto) {
+        estado.textContent = 'Faber falhou — voz do aparelho';
+        armarWatchdog(token, restante);
+        try { window.KosaApp.falarTexto(restante, token); }
+        catch (e) { falarReserva(restante, token); }
+      } else if (restante) {
         estado.textContent = 'Faber falhou — voz reserva';
         armarWatchdog(token, restante);
         falarReserva(restante, token);
@@ -2513,8 +2518,34 @@
       proximaGeracao = null;
       geracao.then(function (wav) {
         if (token !== falaToken) return;
+        var meuIndice = indice;
         indice++;
         if (indice < frases.length) proximaGeracao = gerar(frases[indice]);
+        // v6.7 app: audio da Faber tocado pelo nativo (audivel fora do
+        // app, com a bolinha) — WebView escondida nao garante som.
+        if (modoApp && window.KosaApp && window.KosaApp.tocarAudio) {
+          var idTrecho = token + '-' + meuIndice;
+          var avancouApp = false;
+          var prazoApp = setTimeout(avancarApp, 30000);
+          function avancarApp() {
+            if (avancouApp) return;
+            avancouApp = true;
+            clearTimeout(prazoApp);
+            delete window.__kosaTrechosApp[idTrecho];
+            tocar();
+          }
+          window.__kosaTrechosApp = window.__kosaTrechosApp || {};
+          window.__kosaTrechosApp[idTrecho] = avancarApp;
+          wav.arrayBuffer().then(function (buf) {
+            if (token !== falaToken) { avancarApp(); return; }
+            var bytes = new Uint8Array(buf), bin = '';
+            for (var j = 0; j < bytes.length; j += 32768) {
+              bin += String.fromCharCode.apply(null, bytes.subarray(j, j + 32768));
+            }
+            window.KosaApp.tocarAudio(btoa(bin), idTrecho);
+          }).catch(avancarApp);
+          return;
+        }
         var audio = new Audio(URL.createObjectURL(wav));
         faberAudio = audio;
         audioAtual = audio;
@@ -2565,13 +2596,11 @@
     if (!vozLiberada) return;
     pararSons();
     var token = iniciarFala(texto);
-    // App Android (v6.5): a Faber (WASM pesada) e a reserva nao saiam
-    // audiveis na WebView — ela ouvia e respondia so por texto. No app
-    // quem fala e o TTS nativo do Android, pela ponte; ele avisa o fim
-    // por window.kosaFimFalaApp. Watchdog continua de rede de seguranca.
-    if (modoApp && window.KosaApp && window.KosaApp.falarTexto) {
-      try { window.KosaApp.falarTexto(String(texto), token); return; } catch (e) {}
-    }
+    // App Android (v6.7, Arthur): dentro do app a Faber sai normal,
+    // mas a bolinha falava com a voz do Google (TTS nativo). Agora a
+    // Faber gera o audio aqui e quem TOCA e o app nativo (MediaPlayer,
+    // via KosaApp.tocarAudio) — audivel dentro e fora do app. O TTS
+    // nativo virou so reserva se a Faber falhar de verdade.
     if (faberPronta && faberSessao && !faberDesligada) { falarFaber(texto, token); return; }
     // Espera a Faber (nada de cair pra voz do Google em silencio).
     estado.textContent = 'carregando voz Faber…';
@@ -2579,6 +2608,11 @@
     carregarFaber().then(function (ok) {
       if (token !== falaToken) return;
       if (ok && faberSessao) { estado.textContent = 'falando'; falarFaber(texto, token); }
+      else if (modoApp && window.KosaApp && window.KosaApp.falarTexto) {
+        estado.textContent = 'Faber indisponível — voz do aparelho';
+        try { window.KosaApp.falarTexto(String(texto), token); }
+        catch (e) { falarReserva(texto, token); }
+      }
       else {
         estado.textContent = 'Faber indisponível — voz reserva';
         falarReserva(texto, token);
@@ -3089,6 +3123,10 @@
       alternarMicrofone();
     };
     window.kosaFimFalaApp = function (token) { encerrarFala(Number(token)); };
+    window.kosaFimTrechoApp = function (id) {
+      var cb = window.__kosaTrechosApp && window.__kosaTrechosApp[id];
+      if (cb) cb();
+    };
     window.kosaEstadoApp = function () {
       return JSON.stringify({ escutando: escutando, falando: falando });
     };
