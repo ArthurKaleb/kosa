@@ -91,6 +91,14 @@ public class BolinhaService extends Service {
     private long entregandoDesde = 0;
     private int tentativasEntrega = 0;
     private boolean aguardandoResultado = false; // frase falada, resultado a caminho
+    // Fim de fala proprio (v1.8, Arthur dentro do app: "termino de
+    // falar ele fica ouvindo infinitamente"): o reconhecedor do
+    // Google ignora os extras de silencio em muitos aparelhos, a
+    // parcial ficava presa, nunca vinha onEndOfSpeech/onResults e o
+    // vigia de 25s cancelava descartando a frase — ouvindo pra sempre.
+    private long parcialMudouEm = 0;   // ultima vez que a parcial MUDOU
+    private long inicioFalaOuvido = 0; // onBeginningOfSpeech / 1a parcial
+    private long ultimoSomOuvido = 0;  // ultimo RMS de voz de verdade
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
@@ -166,8 +174,13 @@ public class BolinhaService extends Service {
             if (!mutada && !falando && ouvidoLigado && !aguardandoResultado) {
                 if (!reconhecendo) ligarOuvido();
                 else if (System.currentTimeMillis() - ultimoInicioOuvido > 25000) {
-                    pararOuvido(); // reconhecedor travado sem responder
-                    relogio.postDelayed(this::ligarOuvido, 500);
+                    // reconhecedor travado: com parcial, entrega a frase
+                    // (nunca descarta); sem nada, so reinicia o ciclo
+                    if (!ultimaParcial.trim().isEmpty()) finalizarFala();
+                    else {
+                        pararOuvido();
+                        relogio.postDelayed(this::ligarOuvido, 500);
+                    }
                 }
             }
             entregarProxima();
@@ -273,6 +286,11 @@ public class BolinhaService extends Service {
                 ouvidoLigado = ligado;
                 if (ligado && !mutada) ligarOuvido(); else pararOuvido();
             });
+        }
+        // v1.8: clique no microfone com frase em andamento = enviar
+        // agora (antes mutava e o cancel descartava a frase).
+        @JavascriptInterface public void finalizarFala(boolean v) {
+            relogio.post(BolinhaService.this::finalizarFala);
         }
         @JavascriptInterface public void falarTexto(String texto, int token) {
             relogio.post(() -> falarNativo(texto, token));
@@ -706,6 +724,7 @@ public class BolinhaService extends Service {
             @Override public void onResults(Bundle resultados) {
                 reconhecendo = false;
                 aguardandoResultado = false;
+                inicioFalaOuvido = 0; parcialMudouEm = 0;
                 ArrayList<String> frases = resultados.getStringArrayList(
                     SpeechRecognizer.RESULTS_RECOGNITION);
                 falhasOuvido = 0;
@@ -718,6 +737,7 @@ public class BolinhaService extends Service {
             @Override public void onError(int erro) {
                 reconhecendo = false;
                 aguardandoResultado = false;
+                inicioFalaOuvido = 0; parcialMudouEm = 0;
                 if (erro != SpeechRecognizer.ERROR_NO_MATCH
                         && erro != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                     ultimoStatus = "ouvido: erro " + erro + " — religando";
@@ -763,16 +783,30 @@ public class BolinhaService extends Service {
             }
             @Override public void onReadyForSpeech(Bundle p) {}
             @Override public void onBeginningOfSpeech() {
+                if (inicioFalaOuvido == 0) inicioFalaOuvido = System.currentTimeMillis();
                 ultimoStatus = "ouvindo você…";
                 atualizarNotificacao();
+                chamarSite("window.kosaOuvindoApp && window.kosaOuvindoApp()");
             }
-            @Override public void onRmsChanged(float rms) {}
+            @Override public void onRmsChanged(float rms) {
+                if (rms > 2.5f) ultimoSomOuvido = System.currentTimeMillis();
+            }
             @Override public void onBufferReceived(byte[] b) {}
             @Override public void onPartialResults(Bundle p) {
                 ArrayList<String> parciais = p.getStringArrayList(
                     SpeechRecognizer.RESULTS_RECOGNITION);
-                if (parciais != null && !parciais.isEmpty())
-                    ultimaParcial = parciais.get(0);
+                if (parciais == null || parciais.isEmpty()) return;
+                String parcial = parciais.get(0);
+                if (parcial == null || parcial.equals(ultimaParcial)) return;
+                // so palavra NOVA adia o fim da fala; parcial repetida
+                // nao segura o ouvido aberto (era o "ouvindo infinito")
+                ultimaParcial = parcial;
+                parcialMudouEm = System.currentTimeMillis();
+                if (inicioFalaOuvido == 0) inicioFalaOuvido = parcialMudouEm;
+                ultimoStatus = "ouvindo você…";
+                atualizarNotificacao();
+                chamarSite("window.kosaParcialApp && window.kosaParcialApp("
+                    + JSONObject.quote(parcial) + ")");
             }
             @Override public void onEvent(int tipo, Bundle p) {}
         });
@@ -787,17 +821,78 @@ public class BolinhaService extends Service {
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "pt-BR");
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 400);
         i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
         try {
             reconhecedor.startListening(i);
             reconhecendo = true;
             ultimoInicioOuvido = System.currentTimeMillis();
+            inicioFalaOuvido = 0; parcialMudouEm = 0; ultimoSomOuvido = 0;
+            relogio.postDelayed(this::vigiaFimFala, 300);
         } catch (Exception e) {
             reconhecendo = false;
             relogio.postDelayed(this::ligarOuvido, 1200);
         }
+    }
+
+    // Vigia do fim de fala (v1.8): a cada 300ms, se a parcial parou
+    // de mudar ha 1,5s e o microfone esta quieto ha 0,9s, ele
+    // terminou de falar — encerra e entrega, sem depender do
+    // reconhecedor avisar. Teto de 20s por frase e de 8s falando
+    // sem parcial nenhuma: nunca fica "ouvindo" pra sempre.
+    private void vigiaFimFala() {
+        if (!reconhecendo || aguardandoResultado) return;
+        long agora = System.currentTimeMillis();
+        boolean temParcial = !ultimaParcial.trim().isEmpty();
+        if (temParcial && parcialMudouEm > 0
+                && agora - parcialMudouEm >= 1500
+                && agora - ultimoSomOuvido >= 900) {
+            finalizarFala();
+            return;
+        }
+        if (inicioFalaOuvido > 0 && agora - inicioFalaOuvido >= 20000) {
+            finalizarFala(); // frase longa demais: entrega o que tem
+            return;
+        }
+        if (inicioFalaOuvido > 0 && !temParcial
+                && agora - inicioFalaOuvido >= 8000) {
+            finalizarFala(); // falou mas nao transcreveu nada: destrava
+            return;
+        }
+        relogio.postDelayed(this::vigiaFimFala, 300);
+    }
+
+    // Encerra a escuta da frase atual e entrega: pede o resultado
+    // final ao reconhecedor (stopListening) e, se ele nao responder
+    // em 2,5s, entrega a parcial guardada — frase nunca se perde
+    // nem fica presa ouvindo.
+    private void finalizarFala() {
+        if (!reconhecendo || aguardandoResultado) return;
+        aguardandoResultado = true;
+        ultimoStatus = "ouvi você — entendendo…";
+        atualizarNotificacao();
+        chamarSite("window.kosaFimFalaOuvidoApp && window.kosaFimFalaOuvidoApp()");
+        try { if (reconhecedor != null) reconhecedor.stopListening(); }
+        catch (Exception ignored) {}
+        relogio.postDelayed(() -> {
+            if (!aguardandoResultado) return; // resultado ja chegou
+            aguardandoResultado = false;
+            reconhecendo = false;
+            inicioFalaOuvido = 0; parcialMudouEm = 0;
+            String dito = ultimaParcial.trim();
+            ultimaParcial = "";
+            try { if (reconhecedor != null) reconhecedor.cancel(); }
+            catch (Exception ignored) {}
+            if (!dito.isEmpty() && !mutada) enfileirarFrase(dito);
+            else {
+                ultimoStatus = "não entendi — fala de novo?";
+                atualizarNotificacao();
+                chamarSite("window.kosaNaoEntendiApp && window.kosaNaoEntendiApp()");
+            }
+            relogio.postDelayed(this::ligarOuvido, 500);
+        }, 2500);
     }
 
     private void pararOuvido() {
@@ -806,5 +901,6 @@ public class BolinhaService extends Service {
         }
         reconhecendo = false;
         aguardandoResultado = false;
+        inicioFalaOuvido = 0; parcialMudouEm = 0;
     }
 }

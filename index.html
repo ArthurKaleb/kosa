@@ -402,7 +402,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v6.8</span>
+  <span class="versao" id="versao">v6.9</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -3079,6 +3079,16 @@
     };
   }
   function alternarMicrofone() {
+    // App (v6.9, Arthur dentro do app: "termino de falar ele fica
+    // ouvindo infinitamente"): com frase em andamento, clicar no
+    // microfone de novo ENVIA agora — antes mutava e a frase era
+    // descartada. O fim automatico e o silencio de 1,5s no nativo.
+    if (modoApp && escutando && parcialAtual.trim()) {
+      estado.textContent = 'entendendo…';
+      bolhaMic.classList.remove('ouvindo-fala');
+      avisarApp('finalizarFala', true);
+      return;
+    }
     if (!modoDesktop && !modoApp && !Reconhecimento) {
       responder('Este navegador não escuta voz. Usa o Chrome, Kaleb.');
       return;
@@ -3116,9 +3126,46 @@
     // esta desmutada: religa o escutando e entrega. Falando, enfileira
     // em vez de descartar. Retorna true = entregue (app confirma).
     var filaApp = [];
+    // v6.9 fim de fala no app: o nativo manda a parcial enquanto ele
+    // fala (estado "ouvindo você" de verdade, nao infinito) e avisa
+    // quando o silencio encerra a frase. Rede de seguranca aqui: se
+    // a parcial ficar parada 4s sem entrega, pede o fim ao app.
+    var parcialAppTimer = null;
+    window.kosaOuvindoApp = function () {
+      if (!escutando || falando) return;
+      bolhaMic.classList.add('ouvindo-fala');
+      estado.textContent = 'ouvindo você';
+    };
+    window.kosaParcialApp = function (texto) {
+      var parcial = String(texto || '').trim();
+      if (!parcial || falando) return;
+      parcialAtual = parcial;
+      bolhaMic.classList.add('ouvindo-fala');
+      estado.textContent = 'ouvindo você';
+      if (parcialAppTimer) clearTimeout(parcialAppTimer);
+      parcialAppTimer = setTimeout(function () {
+        if (parcialAtual === parcial && escutando && !falando) {
+          estado.textContent = 'entendendo…';
+          bolhaMic.classList.remove('ouvindo-fala');
+          avisarApp('finalizarFala', true);
+        }
+      }, 4000);
+    };
+    window.kosaFimFalaOuvidoApp = function () {
+      bolhaMic.classList.remove('ouvindo-fala');
+      if (!falando) estado.textContent = 'entendendo…';
+    };
+    window.kosaNaoEntendiApp = function () {
+      limparParcial();
+      bolhaMic.classList.remove('ouvindo-fala');
+      if (!falando) estado.textContent = 'não entendi — fala de novo?';
+    };
     window.kosaOuviu = function (texto) {
       var dito = String(texto || '').trim();
       if (!dito) return false;
+      limparParcial(); // frase entregue: nada de parcial presa
+      if (parcialAppTimer) { clearTimeout(parcialAppTimer); parcialAppTimer = null; }
+      bolhaMic.classList.remove('ouvindo-fala');
       if (ehEco(dito)) { statusApp('ignorei eco da minha voz'); return true; }
       statusApp('ouviu: "' + dito.slice(0, 40) + '" — pensando…');
       if (!escutando) {
