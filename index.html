@@ -411,7 +411,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v6.2</span>
+  <span class="versao" id="versao">v6.3</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -2143,6 +2143,15 @@
   // Papel via Chrome instalado (exe experimental): visual de papel, mas o
   // ouvido e o reconhecedor do Chrome (rapido/gratis), nao o local.
   var modoPapelChrome = /[?&]papel-chrome=1/.test(location.search);
+  // App Android (v6.3, pedido do Arthur): site normal como app; fora dele
+  // fica a bolinha no cantinho. Quem escuta e o reconhecedor nativo do
+  // Android (a WebView nao tem Web Speech) e injeta a frase por
+  // window.kosaOuviu; o clique na bolinha muta/desmuta por
+  // window.kosaDefinirMutado. Visual normal: mascotinho e botoes ficam.
+  var modoApp = /[?&]app=1/.test(location.search);
+  function avisarApp(metodo, valor) {
+    try { if (window.KosaApp && window.KosaApp[metodo]) window.KosaApp[metodo](valor); } catch (e) {}
+  }
   var erroVozFatal = false;
   function mostrarErroVoz(msg) {
     erroVozFatal = true; escutando = false;
@@ -2151,7 +2160,7 @@
     if (ps) ps.textContent = msg;
     atualizarBolha();
   }
-  var Reconhecimento = modoDesktop ? null
+  var Reconhecimento = (modoDesktop || modoApp) ? null
     : (window.SpeechRecognition || window.webkitSpeechRecognition);
   var reconhecimento = null;
   var escutando = false;      // microfone ligado (não mutado)
@@ -2256,7 +2265,7 @@
       perguntar(dito);
     }
   }
-  var vozLiberada = modoDesktop || modoPapelChrome; // desktop: app aberto por ele; papel offscreen nao recebe clique/tecla
+  var vozLiberada = modoDesktop || modoPapelChrome || modoApp; // desktop: app aberto por ele; papel offscreen nao recebe clique/tecla
   document.addEventListener('pointerdown', function () { vozLiberada = true; }, true);
   document.addEventListener('keydown', function () { vozLiberada = true; }, true);
   if ('speechSynthesis' in window) {
@@ -2320,6 +2329,7 @@
     if (token !== falaToken) return;
     if (watchdog) { clearTimeout(watchdog); watchdog = null; }
     falando = false;
+    if (modoApp) avisarApp('falando', false);
     fimDaFala = Date.now();
     window.__kosaUltimaRespostaEm = Date.now(); // follow-up 30s daqui
     estado.textContent = escutando ? 'escutando' : 'aguardando ordens';
@@ -2340,6 +2350,7 @@
     var token = ++falaToken;
     ultimaFala = texto;
     falando = true;
+    if (modoApp) avisarApp('falando', true);
     estado.textContent = 'falando';
     if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
     atualizarBolha();
@@ -2443,7 +2454,7 @@
   }
   document.addEventListener('pointerdown', function () { carregarFaber(); }, { once: true });
   document.addEventListener('keydown', function () { carregarFaber(); }, { once: true });
-  if (modoDesktop || modoPapelChrome) carregarFaber(); // pre-carrega: papel offscreen nao recebe clique/tecla
+  if (modoDesktop || modoPapelChrome || modoApp) carregarFaber(); // pre-carrega: papel offscreen nao recebe clique/tecla
   // v4.0 latencia: pre-carrega a Faber assim que a pagina fica ociosa,
   // sem esperar clique/tecla (modelo ~95 MB baixa 1x e fica em cache).
   if (window.requestIdleCallback) requestIdleCallback(function () { carregarFaber(); }, { timeout: 2500 });
@@ -2575,6 +2586,7 @@
     });
   }
   function ligarReconhecimento() {
+    if (modoApp) { avisarApp('ouvido', escutando && !falando); return; }
     if (!escutando || falando || erroVozFatal) return;
     if (modoDesktop) { ligarWhisper(); return; }
     if (!reconhecimento) return;
@@ -3017,7 +3029,7 @@
     };
   }
   function alternarMicrofone() {
-    if (!modoDesktop && !Reconhecimento) {
+    if (!modoDesktop && !modoApp && !Reconhecimento) {
       responder('Este navegador não escuta voz. Usa o Chrome, Kaleb.');
       return;
     }
@@ -3027,13 +3039,14 @@
     if (escutando) {
       vozLiberada = true;
       estado.textContent = 'escutando';
-      ligarMedidor();
+      if (!modoApp) ligarMedidor();
       ligarReconhecimento();
     } else {
       estado.textContent = 'microfone mutado';
       limparParcial();
       pararMedidor();
       if (modoDesktop) { pararWhisper(); pararVosk(); }
+      if (modoApp) avisarApp('ouvido', false);
       if (reconhecimento) { try { reconhecimento.stop(); } catch (e) {} }
       falaToken++;
       if (watchdog) { clearTimeout(watchdog); watchdog = null; }
@@ -3044,6 +3057,22 @@
     atualizarBolha();
   }
   bolhaMic.addEventListener('click', alternarMicrofone);
+  if (modoApp) {
+    // Frase transcrita pelo reconhecedor nativo do Android.
+    window.kosaOuviu = function (texto) {
+      var dito = String(texto || '').trim();
+      if (!dito || !escutando || falando || ehEco(dito)) return;
+      perguntar(dito);
+    };
+    // Clique na bolinha flutuante: silencioso / volta a ouvir.
+    window.kosaDefinirMutado = function (mutado) {
+      if (!!mutado === !escutando) return;
+      alternarMicrofone();
+    };
+    window.kosaEstadoApp = function () {
+      return JSON.stringify({ escutando: escutando, falando: falando });
+    };
+  }
 
   // Bolinha flutuante sobre outras janelas (Document Picture-in-Picture, Chrome)
   function abrirFlutuante(avisar) {
@@ -3112,10 +3141,10 @@
 
   // Se ele já tinha ligado o microfone antes, tenta religar sozinha
   try {
-    if (localStorage.getItem('kosa-microfone') === '1' && (Reconhecimento || modoDesktop)) {
+    if ((localStorage.getItem('kosa-microfone') === '1' || (modoApp && localStorage.getItem('kosa-microfone') !== '0')) && (Reconhecimento || modoDesktop || modoApp)) {
       escutando = true;
       atualizarBolha();
-      ligarMedidor();
+      if (!modoApp) ligarMedidor();
       ligarReconhecimento();
     }
   } catch (e) {}

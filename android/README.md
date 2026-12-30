@@ -1,37 +1,40 @@
-# KOSA Bolinha (Android)
+# KOSA (Android)
 
-Aplicativo da bolinha flutuante estilo Messenger: ela fica sobre os outros
-aplicativos e, ao tocar, abre a conversa com a KOSA (o site, numa WebView).
-A chave da memória é colada uma vez pelo botão discreto do próprio site e
-fica salva no armazenamento do app, neste aparelho.
+O app é o site normal da KOSA em tela cheia. Ao sair dele, a bolinha
+(mascotinho preto) fica no cantinho, sobre os outros aplicativos,
+ouvindo pelo reconhecedor de voz nativo do Android (pt-BR) — a frase
+entra no próprio site, então memória, chaves e conversa são as mesmas.
 
-## Instalar o APK
+- **Toque na bolinha**: silencioso / volta a ouvir (mutada, ela dorme)
+- **Arrastar**: move; ela fica onde você deixar, não anda pela tela
+- **Toque duplo ou segurar**: abre o site de novo
+- **✕ ou voltar** no site: volta pra bolinha no cantinho
 
-O APK é compilado pelo GitHub Actions (workflow **Compilar APK da bolinha**):
+## Instalar
 
-1. No repositório, aba **Actions** → workflow **Compilar APK da bolinha** →
-   execução mais recente → baixar o artefato **kosa-bolinha-apk**.
-2. Descompactar e instalar o `app-debug.apk` no celular (o Android vai pedir
-   para permitir instalar de fonte desconhecida — é um APK de depuração,
-   sem assinatura de loja).
-3. Abrir **KOSA Bolinha**, tocar em **Ligar a bolinha** e autorizar
-   **exibir sobre outros apps** quando o Android pedir.
-4. A bolinha aparece na tela: toque abre/fecha a conversa, arrastar move.
+Baixe o `KOSA.apk`, permita instalar de fonte desconhecida e abra.
+Na primeira vez ele pede microfone e "exibir sobre outros apps".
+As chaves (memória/Gemini) são coladas uma vez dentro do próprio site,
+nos botões discretos de sempre, e ficam salvas no aparelho.
 
-## Compilar no computador
+## Compilar
 
-Precisa de JDK 17, Android SDK (platform 34) e Gradle 8.7:
+JDK 17, Android SDK (platform 34) e Gradle 8.7:
 
 ```bash
-cd android
-gradle assembleDebug
+cd android && gradle assembleDebug
 # APK em app/build/outputs/apk/debug/app-debug.apk
 ```
 
+Ou pelo GitHub Actions: workflow **Compilar APK da KOSA** → artefato `kosa-apk`.
+
 ## Limites honestos
 
-- Só Android. No iPhone, aplicativo de terceiros não desenha bolinha sobre
-  outros apps; lá o caminho é o site instalado na tela inicial (PWA).
+- Só Android. No iPhone, aplicativo de terceiros não desenha bolinha
+  sobre outros apps nem ouve fora dele; lá o caminho é o site instalado
+  na tela inicial (PWA), sem bolinha flutuante.
 - A conversa é o site hospedado no GitHub Pages: precisa de internet.
-- Microfone: o Android pede a permissão do app na primeira vez que ela
-  for ouvir.
+- Alguns aparelhos apitam baixinho ao religar o reconhecedor de voz;
+  é o serviço de voz do aparelho, não a KOSA.
+- APK assinado com chave de depuração (sem loja): o Android avisa na
+  instalação, é esperado.
