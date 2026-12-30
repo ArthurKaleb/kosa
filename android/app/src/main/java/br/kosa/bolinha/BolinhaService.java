@@ -51,16 +51,15 @@ public class BolinhaService extends Service {
     public static final String ACAO_MUTAR = "br.kosa.bolinha.MUTAR";
     public static final String ACAO_SAIR = "br.kosa.bolinha.SAIR";
     public static volatile boolean rodando = false;
+    public static volatile BolinhaService instancia;
 
     private static final String SITE = "https://arthurkaleb.github.io/kosa/?app=1";
 
     private WindowManager wm;
     private MascoteView bolinha;
-    private FrameLayout painel;
     private FrameLayout esconderijo;
     private WebView web;
     private WindowManager.LayoutParams paramsBolinha;
-    private boolean siteAberto = false;
     private boolean mutada = false;
     private boolean falando = false;
     private boolean ouvidoLigado = true;   // site com microfone ligado
@@ -73,6 +72,7 @@ public class BolinhaService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         rodando = true;
+        instancia = this;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         virarPrimeiroPlano();
         criarWeb();
@@ -92,10 +92,10 @@ public class BolinhaService extends Service {
 
     @Override public void onDestroy() {
         rodando = false;
+        instancia = null;
         relogio.removeCallbacksAndMessages(null);
         pararOuvido();
         if (reconhecedor != null) { reconhecedor.destroy(); reconhecedor = null; }
-        if (painel != null && painel.getParent() != null) wm.removeView(painel);
         if (bolinha != null && bolinha.getParent() != null) wm.removeView(bolinha);
         if (bolinha != null) bolinha.encerrar();
         if (web != null) web.destroy();
@@ -111,8 +111,9 @@ public class BolinhaService extends Service {
     }
 
     private Notification notificacao() {
-        PendingIntent abrir = PendingIntent.getService(this, 0,
-            new Intent(this, BolinhaService.class).setAction(ACAO_ABRIR_SITE),
+        PendingIntent abrir = PendingIntent.getActivity(this, 0,
+            new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE);
         PendingIntent mutar = PendingIntent.getService(this, 1,
             new Intent(this, BolinhaService.class).setAction(ACAO_MUTAR),
@@ -272,62 +273,31 @@ public class BolinhaService extends Service {
             Toast.LENGTH_SHORT).show();
     }
 
-    // ---------- site em tela cheia / sair vira bolinha ----------
+    // ---------- app normal: site na Activity, bolinha ao sair ----------
+    // (correcao Arthur 29/12: nada de tela toda travada com X; fechar,
+    // voltar ou home do app normal faz a bolinha aparecer)
     private void abrirSite() {
-        if (siteAberto) return;
-        siteAberto = true;
-        if (painel == null) {
-            painel = new FrameLayout(this);
-            painel.setBackgroundColor(0xFFF6F6F3);
-            painel.setFocusable(true);
-            painel.setFocusableInTouchMode(true);
-            painel.setOnKeyListener((v, codigo, evento) -> {
-                if (codigo == KeyEvent.KEYCODE_BACK
-                        && evento.getAction() == KeyEvent.ACTION_UP) {
-                    fecharSite();
-                    return true;
-                }
-                return false;
-            });
-            TextView sair = new TextView(this);
-            sair.setText("✕");
-            sair.setTextSize(18);
-            sair.setTextColor(0xFF8A8A84);
-            sair.setGravity(Gravity.CENTER);
-            sair.setOnClickListener(v -> fecharSite());
-            FrameLayout.LayoutParams lpSair = new FrameLayout.LayoutParams(dp(44), dp(44));
-            lpSair.gravity = Gravity.TOP | Gravity.END;
-            lpSair.topMargin = dp(28);
-            painel.addView(sair, lpSair);
-        }
+        startActivity(new Intent(this, MainActivity.class)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+    }
+
+    /** Activity aberta: site entra nela e a bolinha some. */
+    public void anexarSite(FrameLayout caixa) {
         if (esconderijo != null && esconderijo.getParent() != null) {
             wm.removeView(esconderijo);
             esconderijo = null;
         }
-        if (web.getParent() != null) ((FrameLayout) web.getParent()).removeView(web);
-        painel.addView(web, 0, new FrameLayout.LayoutParams(
+        if (web.getParent() != null) ((android.view.ViewGroup) web.getParent()).removeView(web);
+        caixa.addView(web, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT));
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.OPAQUE);
-        wm.addView(painel, params);
-        if (bolinha.getParent() != null) wm.removeView(bolinha);
-        painel.requestFocus();
+        if (bolinha != null && bolinha.getParent() != null) wm.removeView(bolinha);
     }
 
-    private void fecharSite() {
-        if (!siteAberto) return;
-        siteAberto = false;
-        // A WebView sai da tela mas continua viva no servico (1x1,
-        // invisivel e sem toque): conversa, voz e memoria nao morrem
-        // ao sair do site; a bolinha fica no cantinho, ouvindo.
-        if (painel != null && painel.getParent() != null) wm.removeView(painel);
+    /** Activity fechou/foi pra tras: WebView vive escondida, bolinha aparece. */
+    public void soltarSite() {
         esconderWeb();
-        if (bolinha.getParent() == null) wm.addView(bolinha, paramsBolinha);
+        if (bolinha != null && bolinha.getParent() == null) wm.addView(bolinha, paramsBolinha);
     }
 
     private void esconderWeb() {

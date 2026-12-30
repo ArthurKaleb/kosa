@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -18,20 +19,63 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Porta de entrada do app da KOSA (pedido do Arthur, 29/12/2026):
- * o app e o site normal; ao sair dele, fica a bolinha no cantinho
- * sobre os outros apps, ouvindo. Clique na bolinha = silencioso;
- * arrastar move; ela nao anda pela tela sozinha.
- *
- * Esta tela so pede as permissoes (microfone, notificacao e
- * "exibir sobre outros apps") e entrega o servico, que e o dono
- * da WebView do site e da bolinha.
+ * App normal da KOSA (correcao do Arthur, 29/12/2026): aberto, e o
+ * site dentro desta Activity comum — voltar, home e recentes
+ * funcionam como qualquer app, sem tela travada e sem X. Ao sair
+ * (fechar, voltar ou home), o servico mostra a bolinha no cantinho.
+ * A WebView e do servico (conversa/voz/memoria nao morrem ao sair);
+ * aqui ela so e anexada enquanto o app esta na frente.
  */
 public class MainActivity extends Activity {
+    private FrameLayout caixa;
     private TextView status;
+    private boolean siteNaTela = false;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        caixa = new FrameLayout(this);
+        caixa.setBackgroundColor(0xFFF6F6F3);
+        setContentView(caixa);
+    }
+
+    private boolean permissoesOk() {
+        return Settings.canDrawOverlays(this)
+            && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (!permissoesOk()) { mostrarSetup(); return; }
+        startForegroundService(new Intent(this, BolinhaService.class));
+        // servico pode levar um instante pra nascer na primeira vez
+        caixa.postDelayed(this::anexar, BolinhaService.instancia == null ? 600 : 0);
+    }
+
+    private void anexar() {
+        if (isFinishing() || !permissoesOk()) return;
+        BolinhaService servico = BolinhaService.instancia;
+        if (servico == null) { caixa.postDelayed(this::anexar, 400); return; }
+        caixa.removeAllViews();
+        servico.anexarSite(caixa);
+        siteNaTela = true;
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        // saiu do app (home, recentes, outro app): bolinha aparece
+        if (siteNaTela && BolinhaService.instancia != null) {
+            BolinhaService.instancia.soltarSite();
+        }
+        siteNaTela = false;
+    }
+
+    @Override public void onBackPressed() {
+        // voltar = sair do app como qualquer outro; a bolinha fica
+        moveTaskToBack(true);
+    }
+
+    private void mostrarSetup() {
         int pad = (int) (24 * getResources().getDisplayMetrics().density);
         LinearLayout raiz = new LinearLayout(this);
         raiz.setOrientation(LinearLayout.VERTICAL);
@@ -50,7 +94,7 @@ public class MainActivity extends Activity {
             + "a bolinha dela fica no cantinho, sobre os outros aplicativos, ouvindo.\n\n"
             + "• Toque na bolinha: silencioso / volta a ouvir\n"
             + "• Arrastar: move a bolinha (ela fica onde você deixar)\n"
-            + "• Toque duplo ou segurar: abre o site de novo\n\n"
+            + "• Toque duplo ou segurar: abre o app de novo\n\n"
             + "Para isso o Android pede o microfone e a permissão "
             + "\"exibir sobre outros apps\" — ela serve só para desenhar a bolinha.");
         texto.setTextSize(16);
@@ -60,11 +104,16 @@ public class MainActivity extends Activity {
         status = new TextView(this);
         status.setTextSize(14);
         status.setPadding(0, pad, 0, pad / 2);
+        boolean sobre = Settings.canDrawOverlays(this);
+        boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+            == PackageManager.PERMISSION_GRANTED;
+        status.setText("Sobre outros apps: " + (sobre ? "permitido ✓" : "falta permitir")
+            + "\nMicrofone: " + (mic ? "permitido ✓" : "falta permitir"));
         raiz.addView(status);
 
         Button abrir = new Button(this);
         abrir.setText("Abrir a KOSA");
-        abrir.setOnClickListener(v -> abrirKosa());
+        abrir.setOnClickListener(v -> pedirPermissoes());
         raiz.addView(abrir);
 
         Button desligar = new Button(this);
@@ -75,21 +124,13 @@ public class MainActivity extends Activity {
         });
         raiz.addView(desligar);
 
-        setContentView(raiz);
+        caixa.removeAllViews();
+        caixa.addView(raiz, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT));
     }
 
-    @Override protected void onResume() {
-        super.onResume();
-        boolean sobre = Settings.canDrawOverlays(this);
-        boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-            == PackageManager.PERMISSION_GRANTED;
-        status.setText("Sobre outros apps: " + (sobre ? "permitido ✓" : "falta permitir")
-            + "\nMicrofone: " + (mic ? "permitido ✓" : "falta permitir"));
-        // Ja com tudo permitido e servico no ar, abrir o icone = abrir o site.
-        if (sobre && mic && BolinhaService.rodando) abrirKosa();
-    }
-
-    private void abrirKosa() {
+    private void pedirPermissoes() {
         List<String> faltam = new ArrayList<>();
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -112,15 +153,12 @@ public class MainActivity extends Activity {
                 Uri.parse("package:" + getPackageName())));
             return;
         }
-        Intent i = new Intent(this, BolinhaService.class);
-        i.setAction(BolinhaService.ACAO_ABRIR_SITE);
-        startForegroundService(i);
-        finish();
+        onResume();
     }
 
     @Override public void onRequestPermissionsResult(int codigo, String[] permissoes,
                                                      int[] resultados) {
         super.onRequestPermissionsResult(codigo, permissoes, resultados);
-        if (codigo == 1) abrirKosa();
+        if (codigo == 1) pedirPermissoes();
     }
 }

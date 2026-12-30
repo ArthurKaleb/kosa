@@ -212,23 +212,16 @@
   .rodape-esq { position: fixed; left: 30px; bottom: 18px; z-index: 30;
     display: flex; align-items: center; gap: 26px; flex-wrap: wrap;
     max-width: calc(100vw - 120px); }
-  .versao { font-size: 11px; letter-spacing: .22em; color: var(--suave);
-    font-variant-numeric: tabular-nums; user-select: none; white-space: nowrap; }
+  .versao { font-size: 12px; line-height: 1; letter-spacing: .18em; color: var(--suave); opacity: .55; padding: 6px 2px; font-variant-numeric: tabular-nums; user-select: none; white-space: nowrap; }
 
 
-  .botao-chave { white-space: nowrap; background: transparent;
-    border: 0; cursor: pointer; color: var(--suave); opacity: .35; font: inherit; font-size: 11px;
-    letter-spacing: .22em; text-transform: uppercase; padding: 4px 2px; transition: opacity .2s, color .2s; }
+  .botao-chave { white-space: nowrap; background: transparent; border: 0; cursor: pointer; color: var(--suave); opacity: .55; font: inherit; font-size: 12px; line-height: 1; letter-spacing: .18em; text-transform: uppercase; padding: 6px 2px; transition: opacity .2s, color .2s; }
   .botao-chave:hover, .botao-chave:focus-visible { opacity: 1; color: var(--tinta); }
   .botao-chave.ligada { opacity: .55; }
-  .link-modelo { white-space: nowrap; color: var(--suave);
-    opacity: .35; font-size: 11px; letter-spacing: .22em; text-transform: uppercase;
-    padding: 4px 2px; text-decoration: none; transition: opacity .2s, color .2s; }
+  .link-modelo { white-space: nowrap; color: var(--suave); opacity: .55; font-size: 12px; line-height: 1; letter-spacing: .18em; text-transform: uppercase; padding: 6px 2px; text-decoration: none; transition: opacity .2s, color .2s; }
   .link-modelo:hover, .link-modelo:focus-visible { opacity: 1; color: var(--tinta); }
-  button.link-modelo { background: transparent; border: 0; cursor: pointer; font: inherit; }
-  .botao-api { white-space: nowrap; background: transparent;
-    border: 0; cursor: pointer; font: inherit; font-size: 11px; letter-spacing: .22em;
-    text-transform: uppercase; color: var(--suave); opacity: .35; padding: 6px 2px; }
+  button.link-modelo { background: transparent; border: 0; cursor: pointer; font-family: inherit; font-size: 12px; line-height: 1; }
+  .botao-api { white-space: nowrap; background: transparent; border: 0; cursor: pointer; font: inherit; font-size: 12px; line-height: 1; letter-spacing: .18em; text-transform: uppercase; color: var(--suave); opacity: .55; padding: 6px 2px; }
   .botao-api:hover, .botao-api:focus-visible { opacity: 1; color: var(--tinta); }
   .botao-api.ligada { opacity: .55; }
   .painel-api { bottom: 52px; }
@@ -296,9 +289,7 @@
      confortável, safe-area e formulário acima do teclado ===== */
   @media (max-width: 700px) {
     .palco { padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
-    .canto-hora { top: calc(14px + env(safe-area-inset-top)); right: 16px; }
-    .canto-hora .hora { font-size: 18px; }
-    .canto-hora .data { font-size: 11px; }
+    .canto-hora { display: none; } /* celular: sem horario nem data (Arthur 29/12) */
     .canto-status { top: calc(18px + env(safe-area-inset-top)); left: 16px;
       max-width: 44vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .grade { grid-template-columns: 1fr; }
@@ -321,7 +312,7 @@
     .tres-pontos { right: 6px; top: calc(29% + 150px); padding: 14px; }
     .rodape-esq { left: 16px; bottom: calc(14px + env(safe-area-inset-bottom));
       gap: 14px; max-width: calc(100vw - 96px); }
-    .link-modelo, .botao-chave, .botao-api { padding: 14px 4px; opacity: .55; }
+    .versao, .link-modelo, .botao-chave, .botao-api { font-size: 12px; line-height: 1; padding: 14px 4px; opacity: .55; }
     .painel-chave { left: 16px; right: 16px; width: auto;
       bottom: calc(72px + env(safe-area-inset-bottom));
       background: rgba(255,255,255,.94); backdrop-filter: blur(10px);
@@ -411,7 +402,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v6.3</span>
+  <span class="versao" id="versao">v6.4</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
