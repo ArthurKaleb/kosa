@@ -2073,7 +2073,8 @@
   // resposta nenhuma. E o aviso do erro aparece na LINHA antes da
   // resposta da reserva (erro visível, sem falar o aviso).
   function perguntarHibrida(text, metaExtra, avisoVisivel) {
-    var pronta = (window.KosaAPI && KosaAPI.ready) ? KosaAPI.ready
+    var pronta = (window.KosaAPI && KosaAPI.ready) ? Promise.race([KosaAPI.ready,
+        new Promise(function (_, rej) { setTimeout(function () { rej(new Error('modo antigo demorou')); }, 8000); })])
       : Promise.reject(new Error('modo antigo não carregou'));
     return pronta.then(function () {
       var r = KosaAPI.chat(text);
@@ -2156,6 +2157,7 @@
     }
     estado.textContent = 'processando';
     statusApp('pensando…');
+    if (modoApp) avisarApp('ouvido', false); // v7.3: nao ouve por cima do pensamento
     var erroVisivel = '';
     var feito = function () {
       // erro não some da tela no instante em que a reserva responde
@@ -2461,7 +2463,7 @@
       .replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
   }
   function ehEco(frase) {
-    if (Date.now() - fimDaFala < 1500) return true;
+    if (Date.now() - fimDaFala < 400) return true; // v7.3: tempo sozinho nao descarta frase dele
     var ouvido = normalizar(frase), falado = normalizar(ultimaFala);
     if (!ouvido || !falado) return false;
     if (falado.indexOf(ouvido) >= 0 || ouvido.indexOf(falado) >= 0) return true;
@@ -2812,7 +2814,7 @@
           statusApp('voz nativa sem confirmacao — usando reserva');
           falarReserva(texto, token);
         }
-      }, 2500);
+      }, 6500);
       return;
     }
     // App Android (v6.7, Arthur): dentro do app a Faber sai normal,
@@ -3300,6 +3302,13 @@
     // ouvindo infinitamente"): com frase em andamento, clicar no
     // microfone de novo ENVIA agora — antes mutava e a frase era
     // descartada. O fim automatico e o silencio de 1,5s no nativo.
+    if (modoApp && escutando && !parcialAtual.trim()) {
+      // v7.3: mic ja nasce ligado no app; clicar NAO muta (era o
+      // "cliquei pra falar e ela nao responde"): reinicia e avisa.
+      estado.textContent = 'pode falar, Kaleb';
+      avisarApp('ouvido', true);
+      return;
+    }
     if (modoApp && escutando && parcialAtual.trim()) {
       estado.textContent = 'entendendo…';
       bolhaMic.classList.remove('ouvindo-fala');
@@ -3585,7 +3594,11 @@
     }
     if (vv) { vv.addEventListener('resize', ajustarTeclado);
               vv.addEventListener('scroll', ajustarTeclado); }
-    if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+    if (/[?&]app=1/.test(location.search) && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (rs) {
+        rs.forEach(function (r) { r.unregister(); });
+      }).catch(function () {});
+    } else if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
       window.addEventListener('load', function () {
         navigator.serviceWorker.register('service-worker.js?v=7.3').catch(function () {});
       });

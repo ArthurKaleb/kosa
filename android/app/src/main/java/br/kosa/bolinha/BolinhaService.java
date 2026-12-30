@@ -472,7 +472,11 @@ public class BolinhaService extends Service {
         @JavascriptInterface public void ouvido(boolean ligado) {
             relogio.post(() -> {
                 ouvidoLigado = ligado;
-                if (ligado && !mutada) ligarOuvido(); else pararOuvido();
+                if (ligado) {
+                    if (mutada) alternarMudo(); // site pedindo ouvir = desmuta
+                    if (!micLiberado) promoverMic();
+                    ligarOuvido();
+                } else pararOuvido();
             });
         }
         // v1.8: clique no microfone com frase em andamento = enviar
@@ -1216,13 +1220,17 @@ public class BolinhaService extends Service {
                 aguardandoResultado = true;
                 ultimoStatus = "ouvi você — entendendo…";
                 atualizarNotificacao();
-                relogio.postDelayed(() -> { // resultado nunca veio: destrava
+                relogio.postDelayed(() -> { // resultado nunca veio: entrega a parcial
                     if (aguardandoResultado) {
                         aguardandoResultado = false;
                         reconhecendo = false;
+                        String dito = ultimaParcial.trim();
+                        ultimaParcial = "";
+                        if (!dito.isEmpty() && !mutada) enfileirarFrase(dito);
+                        else chamarSite("window.kosaNaoEntendiApp && window.kosaNaoEntendiApp()");
                         ligarOuvido();
                     }
-                }, 6000);
+                }, 2500);
             }
             @Override public void onReadyForSpeech(Bundle p) {}
             @Override public void onBeginningOfSpeech() {
@@ -1258,7 +1266,11 @@ public class BolinhaService extends Service {
     private void ligarOuvido() {
         // Escuta nativa so com FGS microphone promovido (app ja
         // aberto uma vez) e permissao concedida: do boot, nunca.
-        if (!micLiberado || ouvidoSemPermissao) return;
+        if (!micLiberado || ouvidoSemPermissao) {
+            ultimoStatus = "ouvido parado: abra o app / permita o microfone";
+            atualizarNotificacao();
+            return;
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
             ouvidoSemPermissao = true;
