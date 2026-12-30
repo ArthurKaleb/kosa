@@ -6,4 +6,10 @@
         <item name="android:navigationBarColor">#F6F6F3</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
+    <!-- tela toda preta, so a cara: barras pretas, sem botao nenhum -->
+    <style name="TemaCara" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+    </style>
 </resources>

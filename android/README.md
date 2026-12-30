@@ -6,9 +6,16 @@ ouvindo pelo reconhecedor de voz nativo do Android (pt-BR) — a frase
 entra no próprio site, então memória, chaves e conversa são as mesmas.
 
 - **Toque na bolinha**: silencioso / volta a ouvir (mutada, ela dorme)
-- **Arrastar**: move; ela fica onde você deixar, não anda pela tela
-- **Toque duplo ou segurar**: abre o site de novo
-- **✕ ou voltar** no site: volta pra bolinha no cantinho
+- **Arrastar**: move (limitada à tela); ao soltar, encaixa na borda
+  mais perto e fica lá, não anda pela tela
+- **Toque duplo**: tela toda preta, só a cara dela (voltar/home sai)
+- **Segurar**: abre o app de novo
+- **Arrastar pra baixo até o alvo**: fecha a bolinha
+
+Versão 2.0: permissões pedidas uma vez na tela inicial (sem loop),
+microfone só depois de abrir o app (ao ligar o celular a bolinha
+volta, mas só ouve depois que o app abrir uma vez), gestos pelo
+GestureDetector (toque duplo nunca silencia).
 
 ## Instalar
 

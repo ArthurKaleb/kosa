@@ -477,12 +477,19 @@
     var vistos = {}, saida = [];
     (msgs || []).forEach(function (m) {
       if (!m || !m.texto) return;
-      var limpa = { ts: +m.ts || 0, papel: m.papel === 'kosa' ? 'kosa' : 'usuario',
+      // v7.1: ts sempre em segundo redondo (o arquivo guarda segundos).
+      // Antes o local vinha em ms, o id nunca batia com o remoto e a
+      // mescla duplicava cada mensagem a cada sincronização.
+      var limpa = { ts: Math.round((+m.ts || 0) / 1000) * 1000,
+                    papel: m.papel === 'kosa' ? 'kosa' : 'usuario',
                     texto: String(m.texto).replace(/\s+/g, ' ').trim().slice(0, HIST_TEXTO_MAX) };
       if (!limpa.texto || vistos[histId(limpa)]) return;
       vistos[histId(limpa)] = 1; saida.push(limpa);
     });
-    return saida.sort(function (a, b) { return a.ts - b.ts; });
+    // ordena por ts preservando a ordem de quem caiu no mesmo segundo
+    return saida.map(function (m, i) { return { m: m, i: i }; })
+      .sort(function (a, b) { return (a.m.ts - b.m.ts) || (a.i - b.i); })
+      .map(function (x) { return x.m; });
   }
   function histResumir(velhas, resumoAnterior) {
     if (!velhas.length) return resumoAnterior || '';

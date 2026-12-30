@@ -30,6 +30,8 @@ public class MainActivity extends Activity {
     private FrameLayout caixa;
     private TextView status;
     private boolean siteNaTela = false;
+    private boolean pedindoRuntime = false; // dialogo do sistema aberto
+    private int tentativasAnexar = 0;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -47,10 +49,29 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         BolinhaService.appAberto = true; // entrou no app: bolinha some
-        if (!permissoesOk()) { mostrarSetup(); return; }
+        if (!permissoesOk()) {
+            mostrarSetup();
+            // tela inicial pede as permissoes runtime UMA vez so
+            // (v2.0, sem loop): negou, quem pede de novo e o botao,
+            // nunca o onResume/onRequestPermissionsResult sozinhos
+            if (!getSharedPreferences("kosa", MODE_PRIVATE)
+                    .getBoolean("pediuRuntimeUmaVez", false)) {
+                getSharedPreferences("kosa", MODE_PRIVATE).edit()
+                    .putBoolean("pediuRuntimeUmaVez", true).apply();
+                pedirRuntime();
+            }
+            return;
+        }
+        iniciar();
+    }
+
+    /** Permissoes ok: sobe o servico (com microfone, app na frente)
+     *  e anexa o site. */
+    private void iniciar() {
         // abriu o app: vale religar mesmo se ele fechou a bolinha
         getSharedPreferences("kosa", MODE_PRIVATE).edit()
             .putBoolean("desligada", false).apply();
+        tentativasAnexar = 0;
         startForegroundService(new Intent(this, BolinhaService.class));
         // servico pode levar um instante pra nascer na primeira vez
         caixa.postDelayed(this::anexar, BolinhaService.instancia == null ? 600 : 0);
@@ -59,7 +80,12 @@ public class MainActivity extends Activity {
     private void anexar() {
         if (isFinishing() || !permissoesOk()) return;
         BolinhaService servico = BolinhaService.instancia;
-        if (servico == null) { caixa.postDelayed(this::anexar, 400); return; }
+        if (servico == null) {
+            // servico nao nasceu: tenta algumas vezes, sem loop eterno
+            if (++tentativasAnexar <= 12) caixa.postDelayed(this::anexar, 400);
+            else mostrarSetup();
+            return;
+        }
         caixa.removeAllViews();
         servico.anexarSite(caixa);
         siteNaTela = true;
@@ -116,8 +142,12 @@ public class MainActivity extends Activity {
         boolean sobre = Settings.canDrawOverlays(this);
         boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO)
             == PackageManager.PERMISSION_GRANTED;
+        boolean notif = Build.VERSION.SDK_INT < 33
+            || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED;
         status.setText("Sobre outros apps: " + (sobre ? "permitido ✓" : "falta permitir")
-            + "\nMicrofone: " + (mic ? "permitido ✓" : "falta permitir"));
+            + "\nMicrofone: " + (mic ? "permitido ✓" : "falta permitir")
+            + "\nNotificações: " + (notif ? "permitido ✓" : "falta permitir (opcional)"));
         raiz.addView(status);
 
         Button abrir = new Button(this);
@@ -128,6 +158,8 @@ public class MainActivity extends Activity {
         Button desligar = new Button(this);
         desligar.setText("Desligar a bolinha");
         desligar.setOnClickListener(v -> {
+            getSharedPreferences("kosa", MODE_PRIVATE).edit()
+                .putBoolean("desligada", true).apply(); // nem o boot religa
             stopService(new Intent(this, BolinhaService.class));
             Toast.makeText(this, "Bolinha desligada", Toast.LENGTH_SHORT).show();
         });
@@ -139,7 +171,23 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams.MATCH_PARENT));
     }
 
+    /** Botao "Abrir a KOSA": um passo por toque dele. */
     private void pedirPermissoes() {
+        if (faltamRuntime()) { pedirRuntime(); return; }
+        if (!Settings.canDrawOverlays(this)) { pedirSobreposicao(); return; }
+        iniciar();
+    }
+
+    private boolean faltamRuntime() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) return true;
+        return Build.VERSION.SDK_INT >= 33
+            && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void pedirRuntime() {
+        if (pedindoRuntime) return; // dialogo ja aberto: nao empilha
         List<String> faltam = new ArrayList<>();
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -150,24 +198,34 @@ public class MainActivity extends Activity {
                 != PackageManager.PERMISSION_GRANTED) {
             faltam.add(Manifest.permission.POST_NOTIFICATIONS);
         }
-        if (!faltam.isEmpty()) {
-            requestPermissions(faltam.toArray(new String[0]), 1);
-            return;
-        }
-        if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this,
-                "Autorize \"exibir sobre outros apps\" para a KOSA e volte aqui",
-                Toast.LENGTH_LONG).show();
-            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:" + getPackageName())));
-            return;
-        }
-        onResume();
+        if (faltam.isEmpty()) return;
+        pedindoRuntime = true;
+        requestPermissions(faltam.toArray(new String[0]), 1);
+    }
+
+    private void pedirSobreposicao() {
+        Toast.makeText(this,
+            "Autorize \"exibir sobre outros apps\" para a KOSA e volte aqui",
+            Toast.LENGTH_LONG).show();
+        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:" + getPackageName())));
     }
 
     @Override public void onRequestPermissionsResult(int codigo, String[] permissoes,
                                                      int[] resultados) {
         super.onRequestPermissionsResult(codigo, permissoes, resultados);
-        if (codigo == 1) pedirPermissoes();
+        if (codigo != 1) return;
+        pedindoRuntime = false;
+        // v2.0 SEM LOOP: antes isto chamava pedirPermissoes(), que
+        // pedia de novo na hora o que ele acabou de negar — negacao
+        // permanente virava loop infinito de dialogo. Agora: concedeu
+        // o microfone, avanca um passo (sobreposicao ou abrir);
+        // negou, fica na tela inicial com o status, e so o botao
+        // pede outra vez.
+        if (permissoesOk()) { iniciar(); return; }
+        boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+            == PackageManager.PERMISSION_GRANTED;
+        if (mic && !Settings.canDrawOverlays(this)) { pedirSobreposicao(); return; }
+        mostrarSetup();
     }
 }

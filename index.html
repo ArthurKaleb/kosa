@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="KOSA">
-<link rel="manifest" href="manifest.json">
+<link rel="manifest" href="manifest.json?v=7.1">
 <link rel="icon" type="image/png" sizes="192x192" href="l192.png">
 <link rel="apple-touch-icon" href="l192.png">
 <title>KOSA — IA própria do Arthur</title>
@@ -102,6 +102,9 @@
   }
   .linha-resposta.sai { opacity: 0; filter: blur(6px); transform: translateX(-50%) translateY(-6px); }
   .linha-resposta.entra { opacity: 0; filter: blur(6px); transform: translateX(-50%) translateY(8px); transition: none; }
+  /* v7.1: transcrição parcial visível enquanto ele fala (antes só
+     mudava o estado pra "ouvindo você" e ele não via o que ela ouviu) */
+  .linha-resposta.parcial { color: var(--suave); font-size: 17px; }
 
   .tres-pontos {
     position: fixed; z-index: 30;
@@ -210,9 +213,12 @@
   }
   .botao-flutuar:hover { color: var(--tinta); border-bottom-color: var(--tinta); }
   .rodape-esq { position: fixed; left: 30px; bottom: 18px; z-index: 30;
-    display: flex; align-items: center; gap: 26px; flex-wrap: wrap;
+    display: flex; align-items: center; gap: 26px; flex-wrap: nowrap;
     max-width: calc(100vw - 120px); }
-  .versao { font-size: 12px; line-height: 1; letter-spacing: .18em; color: var(--suave); opacity: .55; padding: 6px 2px; font-variant-numeric: tabular-nums; user-select: none; white-space: nowrap; }
+  /* v7.1: versão/chave/modelo/api TODOS no mesmo tamanho, sem quebrar */
+  .rodape-esq > * { font-size: 12px; line-height: 1; letter-spacing: .18em;
+    white-space: nowrap; flex: 0 0 auto; }
+  .versao { color: var(--suave); opacity: .55; padding: 6px 2px; font-variant-numeric: tabular-nums; user-select: none; }
 
 
   .botao-chave { white-space: nowrap; background: transparent; border: 0; cursor: pointer; color: var(--suave); opacity: .55; font: inherit; font-size: 12px; line-height: 1; letter-spacing: .18em; text-transform: uppercase; padding: 6px 2px; transition: opacity .2s, color .2s; }
@@ -310,9 +316,12 @@
     .nivel-mic { right: 82px; bottom: calc(42px + env(safe-area-inset-bottom)); }
     .botao-flutuar { display: none; }
     .tres-pontos { right: 6px; top: calc(29% + 150px); padding: 14px; }
+    /* v7.1: rodapé numa linha só, sem quebrar nem encostar no mic:
+       mesmo tamanho pros 4 itens, respiro menor entre eles */
     .rodape-esq { left: 16px; bottom: calc(14px + env(safe-area-inset-bottom));
-      gap: 14px; max-width: calc(100vw - 96px); }
-    .versao, .link-modelo, .botao-chave, .botao-api { font-size: 12px; line-height: 1; padding: 14px 4px; opacity: .55; }
+      gap: 10px; flex-wrap: nowrap; max-width: calc(100vw - 88px); }
+    .rodape-esq > * { font-size: 12px; line-height: 1; letter-spacing: .06em; }
+    .versao, .link-modelo, .botao-chave, .botao-api { padding: 14px 2px; opacity: .55; }
     .painel-chave { left: 16px; right: 16px; width: auto;
       bottom: calc(72px + env(safe-area-inset-bottom));
       background: rgba(255,255,255,.94); backdrop-filter: blur(10px);
@@ -324,6 +333,16 @@
       calc(96px + env(safe-area-inset-bottom)); }
     .atalhos button { min-height: 44px; padding: 10px 8px; }
   }
+  @media (max-width: 380px) {
+    .rodape-esq { gap: 8px; }
+    .rodape-esq > * { font-size: 11px; letter-spacing: .04em; }
+  }
+  /* v7.1: celular/tablet de toque (inclusive deitado, >700px) e app
+     Android: sem hora nem data no canto */
+  @media (pointer: coarse) and (max-width: 1024px) {
+    .canto-hora { display: none; }
+  }
+  body.modo-app .canto-hora { display: none; }
 </style>
 </head>
 <body>
@@ -402,7 +421,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v7.0</span>
+  <span class="versao" id="versao">v7.1</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -440,9 +459,9 @@
 <button class="tres-pontos" id="tres-pontos" aria-label="Histórico do chat" title="Histórico do chat">···</button>
 <div class="historico" id="historico"><div class="conteudo"><h2>Histórico</h2><div id="log"></div></div></div>
 
-<script src="jarvis.js"></script>
-<script src="sistema.js"></script>
-<script src="modelo-proprio.js"></script>
+<script src="jarvis.js?v=7.1"></script>
+<script src="sistema.js?v=7.1"></script>
+<script src="modelo-proprio.js?v=7.1"></script>
 <script>
   var log = document.getElementById('log');
   var linha = document.getElementById('linha-resposta');
@@ -475,6 +494,7 @@
     });
     if (atual) trechos.push(atual);
     if (!trechos.length) trechos = [''];
+    linha.classList.remove('parcial'); // resposta de verdade substitui a parcial
     clearTimeout(timerLinha);
     var i = 0;
     function passo() {
@@ -507,11 +527,13 @@
     if (typeof falar === 'function') falar(texto);
     return true;
   };
-  function responder(texto, meta, acao) {
+  function responder(texto, meta, acao, textoLinha) {
     window.__kosaUltimaRespostaEm = Date.now(); // follow-up sem wake word: 30s
     if (window.RostoIA) RostoIA.respostaKosa(texto); // IA do rosto reage à resposta
     add(texto, 'bot', meta);
-    mostrarEmLinha(texto);
+    // textoLinha (v7.1): mostra erro/aviso na linha antes da resposta,
+    // sem falar o aviso em voz alta
+    mostrarEmLinha(textoLinha || texto);
     if (typeof statusApp === 'function') statusApp('respondendo: "' + String(texto).slice(0, 40) + '"');
     if (acao && typeof executarAcaoVoz === 'function' && executarAcaoVoz(acao)) return;
     if (typeof falar === 'function') falar(texto);
@@ -928,10 +950,11 @@
     responder(resposta, meta || 'jarvis local');
     estado.textContent = 'aguardando ordens';
   }
-  function comecarJarvis(texto) {
-    add(texto, 'user');
-    registrarConversa('usuario', texto);
-    if (window.RostoIA) RostoIA.mensagemUsuario(texto);
+  function comecarJarvis(texto, jaRegistrado) {
+    // v7.1: a entrada já foi registrada em perguntar() — aqui não
+    // registra de novo (era uma das fontes de duplicação)
+    if (jaRegistrado) return;
+    registrarEntrada(texto);
   }
   // Executa comando de PC já decidido (parser local ou marcador Gemini).
   // Devolve a frase pra falar. Fechar pede confirmação e NÃO enfileira
@@ -1098,40 +1121,77 @@
   }
   setInterval(verificarLembretes, 4000);
   setTimeout(verificarLembretes, 6000); // vencidos com a página fechada
+  // ---- Gemini (v7.1 corrigido) ----
+  // Antes: sem timeout (travava "processando" pra sempre), sem
+  // thinkingBudget (o 2.5-flash gastava os 300 tokens pensando e
+  // voltava vazio/lento), erro só com o status e sem reserva de
+  // modelo além do 404. Agora: timeout com abort, thinkingBudget 0,
+  // mensagem de erro de verdade e próximo modelo em erro HTTP.
+  var MODELOS_GEMINI = ['gemini-2.5-flash', 'gemini-flash-latest'];
+  function chamarGemini(chave, corpo, prazoMs) {
+    function tentar(i) {
+      var controle = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var estourou = false;
+      var prazo = controle ? setTimeout(function () {
+        estourou = true; controle.abort();
+      }, prazoMs || 18000) : null;
+      function limparPrazo() { if (prazo) clearTimeout(prazo); }
+      return fetch('https://generativelanguage.googleapis.com/v1beta/models/' +
+        MODELOS_GEMINI[i] + ':generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chave },
+        body: JSON.stringify(corpo),
+        signal: controle ? controle.signal : undefined
+      }).then(function (r) {
+        limparPrazo();
+        if (r.ok) return r.json();
+        return r.text().then(function (t) {
+          var detalhe = '';
+          try { detalhe = (JSON.parse(t).error || {}).message || ''; } catch (e) {}
+          var erro = new Error('Gemini ' + r.status +
+            (detalhe ? ': ' + String(detalhe).slice(0, 120) : ''));
+          erro.status = r.status;
+          throw erro;
+        });
+      }).then(function (j) {
+        var t = j && j.candidates && j.candidates[0] && j.candidates[0].content &&
+          j.candidates[0].content.parts &&
+          j.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('').trim();
+        if (!t) {
+          var motivo = j && j.candidates && j.candidates[0] && j.candidates[0].finishReason;
+          throw new Error('Gemini vazio' + (motivo ? ' (' + motivo + ')' : ''));
+        }
+        return t;
+      }).catch(function (e) {
+        limparPrazo();
+        if (estourou) throw new Error('Gemini demorou demais (timeout de ' +
+          Math.round((prazoMs || 18000) / 1000) + 's)');
+        // reserva: erro HTTP rápido tenta o próximo modelo uma vez;
+        // timeout/rede vão direto pra reserva híbrida, sem dobrar a espera
+        if (e && e.status && i + 1 < MODELOS_GEMINI.length) return tentar(i + 1);
+        throw e;
+      });
+    }
+    return tentar(0);
+  }
+  function configGemini(temperatura) {
+    return { temperature: temperatura, maxOutputTokens: 300,
+      thinkingConfig: { thinkingBudget: 0 } };
+  }
   // ---- Print da tela -> Gemini visão ----
   function apiGeminiVisao(base64, mime, pergunta) {
     var chave = chaveApi();
     if (!chave) return Promise.reject(new Error('sem-chave'));
-    var modelos = ['gemini-2.5-flash', 'gemini-flash-latest'];
-    function tentar(i) {
-      return fetch('https://generativelanguage.googleapis.com/v1beta/models/' +
-        modelos[i] + ':generateContent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chave },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [
-            { inlineData: { mimeType: mime || 'image/png', data: base64 } },
-            { text: 'Você é a KOSA, IA do Arthur Kaleb. Esta é uma captura da tela ' +
-              'do PC dele. Pedido dele: "' + pergunta + '". Responda em português ' +
-              'natural e curto (1 a 3 frases), comentando o que vê. Não invente ' +
-              'texto que não dá pra ler e não recite senhas ou dados sensíveis.' }
-          ] }],
-          generationConfig: { temperature: 0.5, maxOutputTokens: 300 }
-        })
-      }).then(function (r) {
-        if (!r.ok) {
-          if (r.status === 404 && i + 1 < modelos.length) return tentar(i + 1);
-          throw new Error('Gemini ' + r.status);
-        }
-        return r.json();
-      }).then(function (j) {
-        var t = j && j.candidates && j.candidates[0] && j.candidates[0].content &&
-          j.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('').trim();
-        if (!t) throw new Error('Gemini vazio');
-        return t;
-      });
-    }
-    return tentar(0);
+    return chamarGemini(chave, {
+      contents: [{ role: 'user', parts: [
+        { inlineData: { mimeType: mime || 'image/png', data: base64 } },
+        { text: 'Você é a KOSA, IA do Arthur Kaleb. Esta é uma captura da tela ' +
+          'do PC dele. Pedido dele: "' + pergunta + '". Responda em português ' +
+          'natural e curto (1 a 3 frases), comentando o que vê. Não invente ' +
+          'texto que não dá pra ler e não recite senhas ou dados sensíveis.' }
+      ] }],
+      generationConfig: configGemini(0.5)
+    }, 25000);
   }
   function pedirPrint(pergunta) {
     if (!noExe()) {
@@ -1536,7 +1596,7 @@
     } catch (e) { return false; }
   }
   // ---- Roteador JARVIS: true = tratou aqui, sem gastar API ----
-  function tratarJarvis(texto) {
+  function tratarJarvis(texto, jaRegistrado) {
     // Confirmação pendente (fechar programa): sim executa, não cancela,
     // outra coisa cancela a pendência e segue o fluxo normal.
     if (pendenteConfirmacao) {
@@ -1545,7 +1605,7 @@
       if (Date.now() <= pendente.expira) {
         var resp = limparJarvis(texto);
         if (/^(sim|pode|pode fechar|fecha|confirmo|isso mesmo|manda ver|aham|uhum)$/.test(resp)) {
-          comecarJarvis(texto);
+          comecarJarvis(texto, jaRegistrado);
           if (!noExe()) {
             responderJarvis(texto, 'Pra fechar programa eu preciso estar no exe, Kaleb.', 'jarvis · fechar');
             return true;
@@ -1557,7 +1617,7 @@
           return true;
         }
         if (/^(nao|cancela|deixa|deixa pra la|para|espera|nem pensar)$/.test(resp)) {
-          comecarJarvis(texto);
+          comecarJarvis(texto, jaRegistrado);
           responderJarvis(texto, 'Beleza, não fecho nada, Kaleb.', 'jarvis · fechar');
           return true;
         }
@@ -1570,14 +1630,14 @@
       var completando = comandoJarvis('me lembra ' + texto + ' de ' + pendenteLembreteTexto);
       if (completando && completando.quando) {
         pendenteLembreteTexto = '';
-        comecarJarvis(texto);
+        comecarJarvis(texto, jaRegistrado);
         responderJarvis(texto, criarLembrete(completando.texto, completando.quando), 'jarvis · lembrete');
         return true;
       }
       pendenteLembreteTexto = '';
     }
     if (!cmd) return false;
-    comecarJarvis(texto);
+    comecarJarvis(texto, jaRegistrado);
     estado.textContent = 'processando';
     if (cmd.tipo === 'bom-dia') {
       try { localStorage.setItem('kosa-bom-dia-dia', new Date().toDateString()); } catch (e) {}
@@ -1724,7 +1784,26 @@
   // memoria_kosa (com a chave da memória colada) — trocar de aparelho
   // continua a conversa de onde parou. Sem chave: só local.
   var historicoConversa = []; // [{ts, papel:'usuario'|'kosa', texto}]
-  try { historicoConversa = JSON.parse(localStorage.getItem('kosa-historico-chat') || '[]') || []; }
+  // v7.1 timestamps: o historico.md guarda SEGUNDOS; o local guardava
+  // milissegundos — na volta da sincronização o id (ts|papel|texto)
+  // nunca batia e cada mensagem duplicava. Agora tudo é segundo
+  // redondo (ts = seg*1000) dos dois lados, com dedupe na carga.
+  function tsSegundo(ts) { return Math.round((+ts || 0) / 1000) * 1000; }
+  function idHistorico(m) { return tsSegundo(m.ts) + '|' + m.papel + '|' + m.texto; }
+  function limparHistoricoLocal(msgs) {
+    var vistos = {}, saida = [];
+    (msgs || []).forEach(function (m) {
+      if (!m || !m.texto) return;
+      var limpa = { ts: tsSegundo(m.ts),
+        papel: m.papel === 'kosa' ? 'kosa' : 'usuario',
+        texto: String(m.texto) };
+      if (vistos[idHistorico(limpa)]) return;
+      vistos[idHistorico(limpa)] = 1; saida.push(limpa);
+    });
+    return saida.slice(-400);
+  }
+  try { historicoConversa = limparHistoricoLocal(
+    JSON.parse(localStorage.getItem('kosa-historico-chat') || '[]') || []); }
   catch (e) { historicoConversa = []; }
   var timerHistorico = null;
   function guardarHistoricoLocal() {
@@ -1738,7 +1817,8 @@
         if (!window.JarvisSistema || !JarvisSistema.historico) return;
         JarvisSistema.historico.salvar(historicoConversa).then(function (mescladas) {
           if (mescladas && mescladas.length > historicoConversa.length) {
-            historicoConversa = mescladas; guardarHistoricoLocal();
+            historicoConversa = limparHistoricoLocal(mescladas);
+            guardarHistoricoLocal();
           }
         });
       } catch (e) {}
@@ -1746,10 +1826,26 @@
   }
   function registrarConversa(papel, texto) {
     if (!texto) return;
-    historicoConversa.push({ ts: Date.now(), papel: papel, texto: String(texto) });
+    texto = String(texto);
+    var ts = tsSegundo(Date.now());
+    // anti-duplicação: mesmo papel+texto no mesmo segundo (evento de
+    // voz repetido, reprocesso) entra uma vez só
+    var ultima = historicoConversa[historicoConversa.length - 1];
+    if (ultima && ultima.papel === papel && ultima.texto === texto &&
+        Math.abs(ts - ultima.ts) <= 1000) return;
+    historicoConversa.push({ ts: ts, papel: papel, texto: texto });
     if (historicoConversa.length > 400) historicoConversa = historicoConversa.slice(-400);
     guardarHistoricoLocal();
     sincronizarHistorico();
+  }
+  // v7.1 histórico NA ENTRADA: a frase dele entra no log e no histórico
+  // salvo assim que chega — antes só entrava depois da resposta, e se
+  // o Gemini travasse/falhasse a pergunta sumia do histórico.
+  function registrarEntrada(texto) {
+    add(texto, 'user');
+    registrarConversa('usuario', texto);
+    if (window.RostoIA) RostoIA.mensagemUsuario(texto);
+    mostrarParcial(texto); // frase final visível até a resposta chegar
   }
   // Ao abrir: mostra as últimas mensagens e puxa o histórico do outro
   // aparelho (mescla sem duplicar), pra continuar a conversa.
@@ -1770,13 +1866,16 @@
         JarvisSistema.historico.carregar().then(function (remotas) {
           if (!remotas || !remotas.length) return;
           var vistos = {};
-          historicoConversa.forEach(function (m) { vistos[m.ts + '|' + m.papel + '|' + m.texto] = 1; });
+          historicoConversa.forEach(function (m) { vistos[idHistorico(m)] = 1; });
           var novas = remotas.filter(function (m) {
-            return !vistos[m.ts + '|' + m.papel + '|' + m.texto];
+            return !vistos[idHistorico(m)];
           });
           if (!novas.length) return;
-          historicoConversa = historicoConversa.concat(novas)
-            .sort(function (a, b) { return a.ts - b.ts; }).slice(-400);
+          // ordena por ts sem embaralhar quem caiu no mesmo segundo
+          historicoConversa = limparHistoricoLocal(historicoConversa.concat(novas)
+            .map(function (m, i) { return { m: m, i: i }; })
+            .sort(function (a, b) { return (a.m.ts - b.m.ts) || (a.i - b.i); })
+            .map(function (x) { return x.m; }));
           guardarHistoricoLocal();
           mostrar(historicoConversa);
         });
@@ -1895,36 +1994,49 @@
     if (anotadas.length) atualizarMemoria();
     return { texto: limpo || texto, anotadas: anotadas };
   }
+  // v7.1 contents do Gemini: o histórico cru tinha duplicações (sync
+  // em ms x segundos), papéis repetidos em sequência (user,user /
+  // model,model de lembrete/proativa/erro) e podia começar com model
+  // — o Gemini recusava ou se perdia. Aqui: dedupe, funde papel
+  // repetido, começa em user e a frase atual entra UMA vez (ela já
+  // está no histórico, registrada na entrada).
+  function conteudosGemini(text) {
+    var turnos = [];
+    historicoConversa.slice(-12).forEach(function (m) {
+      var papel = m.papel === 'usuario' ? 'user' : 'model';
+      var texto = String(m.texto || '').trim().slice(0, 600);
+      if (!texto) return;
+      var ultimo = turnos[turnos.length - 1];
+      if (ultimo && ultimo.role === papel) {
+        if (ultimo.parts[0].text !== texto &&
+            ultimo.parts[0].text.split('\n').indexOf(texto) < 0)
+          ultimo.parts[0].text += '\n' + texto;
+      } else {
+        turnos.push({ role: papel, parts: [{ text: texto }] });
+      }
+    });
+    while (turnos.length && turnos[0].role !== 'user') turnos.shift();
+    var ultimoTurno = turnos[turnos.length - 1];
+    if (ultimoTurno && ultimoTurno.role === 'user') {
+      // funde no turno dele em vez de criar user,user em sequência
+      if (ultimoTurno.parts[0].text.split('\n')
+          .indexOf(String(text).trim().slice(0, 600)) < 0)
+        ultimoTurno.parts[0].text += '\n' + String(text).trim();
+    } else {
+      turnos.push({ role: 'user', parts: [{ text: String(text) }] });
+    }
+    turnos = turnos.slice(-10);
+    while (turnos.length && turnos[0].role !== 'user') turnos.shift();
+    return turnos;
+  }
   function apiGemini(text) {
     var chave = chaveApi();
     if (!chave) return Promise.reject(new Error('sem-chave-gemini'));
-    var contents = historicoConversa.slice(-10).map(function (m) {
-      return { role: m.papel === 'usuario' ? 'user' : 'model', parts: [{ text: m.texto }] };
-    }).concat([{ role: 'user', parts: [{ text: text }] }]);
-    var modelos = ['gemini-2.5-flash', 'gemini-flash-latest'];
-    function tentar(i) {
-      return fetch('https://generativelanguage.googleapis.com/v1beta/models/' + modelos[i] + ':generateContent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chave },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: sistemaPrompt(text) }] },
-          contents: contents,
-          generationConfig: { temperature: 0.7, maxOutputTokens: 300 }
-        })
-      }).then(function (r) {
-        if (!r.ok) {
-          if (r.status === 404 && i + 1 < modelos.length) return tentar(i + 1);
-          throw new Error('Gemini ' + r.status);
-        }
-        return r.json();
-      }).then(function (j) {
-        var t = j && j.candidates && j.candidates[0] && j.candidates[0].content &&
-          j.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('').trim();
-        if (!t) throw new Error('Gemini vazio');
-        return t;
-      });
-    }
-    return tentar(0);
+    return chamarGemini(chave, {
+      systemInstruction: { parts: [{ text: sistemaPrompt(text) }] },
+      contents: conteudosGemini(text),
+      generationConfig: configGemini(0.7)
+    }, 18000);
   }
   function perguntarApi(text) {
     if (!chaveApi()) return Promise.reject(new Error('sem-chave'));
@@ -1939,37 +2051,57 @@
         t = 'Deixa eu olhar, Kaleb.';
       }
       var proc = processarMemoriasDaResposta(t);
-      registrarConversa('usuario', text);
+      // usuário já registrado na entrada (v7.1) — aqui só a resposta
       registrarConversa('kosa', proc.texto);
       return { texto: proc.texto, via: 'Gemini', tentou: [], anotadas: proc.anotadas };
     });
   }
-  function perguntarHibrida(text, metaExtra) {
-    return KosaAPI.ready.then(function () {
+  // Reserva híbrida (modo antigo). v7.1: tem catch próprio — antes, se
+  // ela também falhasse, a promessa morria calada e ele ficava sem
+  // resposta nenhuma. E o aviso do erro aparece na LINHA antes da
+  // resposta da reserva (erro visível, sem falar o aviso).
+  function perguntarHibrida(text, metaExtra, avisoVisivel) {
+    var pronta = (window.KosaAPI && KosaAPI.ready) ? KosaAPI.ready
+      : Promise.reject(new Error('modo antigo não carregou'));
+    return pronta.then(function () {
       var r = KosaAPI.chat(text);
-      registrarConversa('usuario', text);
       registrarConversa('kosa', r.response);
       responder(r.response,
         (metaExtra ? metaExtra + ' · ' : '') + 'intenção: ' + r.intent + ' · ' + Math.round(r.confidence * 100) + '% de confiança',
-        r.acao);
+        r.acao,
+        avisoVisivel ? avisoVisivel + ' ' + r.response : null);
       atualizarMemoria();
+    }).catch(function (e) {
+      var frase = 'Não consegui responder agora, Kaleb — ' +
+        (avisoVisivel ? 'o Gemini e o modo antigo falharam' : 'o modo antigo falhou') +
+        ' (' + (e && e.message || e) + '). Tenta de novo daqui a pouco.';
+      registrarConversa('kosa', frase);
+      estado.textContent = 'erro — sem resposta';
+      if (typeof statusApp === 'function') statusApp(frase.slice(0, 70));
+      responder(frase, 'erro · reserva falhou',
+        null, avisoVisivel ? avisoVisivel + ' ' + frase : null);
     });
   }
   function perguntar(text, jaRegistrado) {
+    // v7.1 histórico na entrada: registra JÁ, antes de qualquer rota
+    // (JARVIS local, bom dia, mascotinho, autonomia, modelo, API).
+    // jaRegistrado = reprocesso do bom dia, não registra de novo.
+    if (!jaRegistrado) registrarEntrada(text);
     // JARVIS local (v6.0): fechar/minimizar/volume/brilho/mouse/print,
     // clima, notícias, hora, lembretes, bom dia e voz — antes da API.
-    if (tratarJarvis(text)) return;
+    if (tratarJarvis(text, true)) return;
     // Primeira interação do dia: resumo de bom dia; se ele pediu outra
     // coisa junto, o pedido roda depois da fala do resumo.
     if (!jaRegistrado && deveResumoPrimeiraInteracao()) {
-      add(text, 'user');
-      if (window.RostoIA) RostoIA.mensagemUsuario(text);
       estado.textContent = 'processando';
       resumoBomDia(false).then(function (resumo) {
         responderJarvis(text, resumo + ' Já vejo o que você pediu, Kaleb.', 'jarvis · bom dia');
         // o pedido original não se perde: reprocessa após a fala
         var espera = Math.min(30000, Math.max(4000, resumo.length * 62));
         setTimeout(function () { perguntar(text, true); }, espera);
+      }).catch(function () {
+        // resumo falhou: o pedido dele não pode se perder junto
+        perguntar(text, true);
       });
       return;
     }
@@ -1977,8 +2109,6 @@
     // falando, na hora, sem gastar API (pedido do Arthur, 29/12/2026).
     var cmd = (window.RostoIA && RostoIA.comando) ? RostoIA.comando(text) : null;
     if (cmd) {
-      if (!jaRegistrado) add(text, 'user');
-      registrarConversa('usuario', text);
       registrarConversa('kosa', cmd.resposta);
       if (cmd.especial) window.__kosaAcao = { tipo: cmd.especial, em: Date.now() };
       responder(cmd.resposta, 'mascotinho');
@@ -1993,35 +2123,41 @@
     if (auto) {
       var confirmacao = executarAutonomia(auto.tipo, auto.alvo);
       if (confirmacao) {
-        if (!jaRegistrado) add(text, 'user');
-        registrarConversa('usuario', text);
         registrarConversa('kosa', confirmacao);
-        if (window.RostoIA) RostoIA.mensagemUsuario(text);
         responder(confirmacao, 'autonomia · ' + auto.tipo);
         estado.textContent = 'aguardando ordens';
         return;
       }
     }
-    if (!jaRegistrado && window.RostoIA) RostoIA.mensagemUsuario(text); // IA do rosto reage à mensagem
-    if (!jaRegistrado) add(text, 'user'); // só no histórico, não aparece na tela
     estado.textContent = 'processando';
     statusApp('pensando…');
-    var feito = function () { estado.textContent = 'aguardando ordens'; };
+    var erroVisivel = '';
+    var feito = function () {
+      // erro não some da tela no instante em que a reserva responde
+      estado.textContent = erroVisivel || 'aguardando ordens';
+    };
     if (modoModelo === 'nosso') {
       estado.textContent = 'carregando nosso modelo…';
       ModeloProprio.carregar().then(function () {
         estado.textContent = 'pensando (nosso modelo)…';
         if (ModeloProprio.definirHistorico) {
-          ModeloProprio.definirHistorico(historicoConversa.map(function (m) { return [m.papel, m.texto]; }));
+          // sem a frase atual no fim: ela já vai como pergunta
+          var histNosso = historicoConversa.slice();
+          var ultimoHist = histNosso[histNosso.length - 1];
+          if (ultimoHist && ultimoHist.papel === 'usuario' && ultimoHist.texto === text)
+            histNosso.pop();
+          ModeloProprio.definirHistorico(histNosso.map(function (m) { return [m.papel, m.texto]; }));
         }
         return ModeloProprio.responder(text, function () {});
       }).then(function (t) {
-        registrarConversa('usuario', text);
         registrarConversa('kosa', t);
         var info = ModeloProprio.info() || {};
         responder(t, 'nosso modelo · sessão ' + info.sessao + ' · passo ' + info.passo + ' · nota ' + info.nota);
       }).catch(function (e) {
-        return perguntarHibrida(text, 'nosso modelo falhou (' + e.message + '), reserva híbrida');
+        erroVisivel = 'nosso modelo falhou — modo antigo';
+        var aviso = 'Nosso modelo falhou (' + e.message + ') — respondendo no modo antigo.';
+        statusApp(aviso.slice(0, 70));
+        return perguntarHibrida(text, aviso, aviso);
       }).then(feito, feito);
       return;
     }
@@ -2030,12 +2166,16 @@
         (r.anotadas && r.anotadas.length ? ' · anotou na memória: ' + r.anotadas.join(', ') : '') +
         (r.tentou.length ? ' · antes falhou: ' + r.tentou.join(', ') : ''));
     }).catch(function (e) {
+      // v7.1 erro visível: estado, linha (antes da resposta da
+      // reserva), histórico (meta) e notificação do app
       var aviso = e.message === 'sem-chave'
-        ? 'sem chave de API — clica em "api" embaixo e cola a chave grátis do Gemini; por enquanto respondo no modo antigo'
-        : 'API falhou (' + e.message + ') — respondendo no modo antigo, sem fingir';
-      estado.textContent = aviso;
+        ? 'Sem chave de API — clica em "api" embaixo e cola a chave grátis do Gemini; por enquanto respondo no modo antigo.'
+        : 'Gemini falhou (' + e.message + ') — respondendo no modo antigo, sem fingir.';
+      erroVisivel = e.message === 'sem-chave'
+        ? 'sem chave de api — modo antigo' : 'gemini falhou — modo antigo';
+      estado.textContent = erroVisivel;
       statusApp(aviso.slice(0, 70));
-      return perguntarHibrida(text, aviso);
+      return perguntarHibrida(text, aviso, aviso);
     }).then(feito, feito);
   }
   document.getElementById('botao-modelo').addEventListener('click', function () {
@@ -2143,6 +2283,7 @@
   // window.kosaOuviu; o clique na bolinha muta/desmuta por
   // window.kosaDefinirMutado. Visual normal: mascotinho e botoes ficam.
   var modoApp = /[?&]app=1/.test(location.search);
+  if (modoApp) document.body.classList.add('modo-app'); // v7.1: app sem hora/data
   function avisarApp(metodo, valor) {
     try { if (window.KosaApp && window.KosaApp[metodo]) window.KosaApp[metodo](valor); } catch (e) {}
   }
@@ -2247,9 +2388,25 @@
   // Resgate do parcial (voz baixa que o Chrome descartaria)
   var parcialAtual = '';
   var parcialTimer = null;
+  // v7.1 parcial visível: o que ela está ouvindo aparece na linha, em
+  // cinza e entre aspas, enquanto ele fala — e a frase final fica ali
+  // até a resposta chegar. Mostra o FIM da frase (palavra nova entra).
+  function mostrarParcial(texto) {
+    var t = String(texto || '').trim();
+    if (!t) return;
+    clearTimeout(timerLinha);
+    linha.classList.remove('sai', 'entra');
+    linha.classList.add('parcial');
+    linha.textContent = '“' + (t.length > 64 ? '…' + t.slice(-63) : t) + '”';
+  }
   function limparParcial() {
     parcialAtual = '';
     if (parcialTimer) { clearTimeout(parcialTimer); parcialTimer = null; }
+    // só apaga a linha se ela ainda for a parcial (nunca a resposta)
+    if (linha.classList.contains('parcial')) {
+      linha.classList.remove('parcial');
+      linha.textContent = '';
+    }
   }
   function agendarResgateParcial() {
     if (parcialTimer) clearTimeout(parcialTimer);
@@ -2884,7 +3041,10 @@
               'Se for só silêncio ou ruído, responda exatamente: NADA' },
             { inline_data: { mime_type: 'audio/wav', data: audioParaWavBase64(audio) } }
           ] }],
-          generationConfig: { temperature: 0, maxOutputTokens: 200 }
+          // v7.1: thinkingBudget 0 também aqui (pensar comia os 200
+          // tokens e a transcrição voltava vazia)
+          generationConfig: { temperature: 0, maxOutputTokens: 200,
+            thinkingConfig: { thinkingBudget: 0 } }
         })
       }).then(function (r) {
         if (timer) clearTimeout(timer);
@@ -3018,6 +3178,7 @@
             estado.textContent = 'ouvindo você';
             // resgate igual ao Chrome: parcial parado 1,8s vira pergunta
             parcialAtual = parcial.trim();
+            mostrarParcial(parcialAtual);
             agendarResgateParcial();
           }
         });
@@ -3080,6 +3241,7 @@
           // começou a falar (mesmo baixinho): guarda o parcial pra resgatar
           // se o Chrome descartar sem gerar final
           parcialAtual = texto;
+          mostrarParcial(texto);
           agendarResgateParcial();
           bolhaMic.classList.add('ouvindo-fala');
           estado.textContent = 'ouvindo você';
@@ -3165,6 +3327,7 @@
       var parcial = String(texto || '').trim();
       if (!parcial || falando) return;
       parcialAtual = parcial;
+      mostrarParcial(parcial);
       bolhaMic.classList.add('ouvindo-fala');
       estado.textContent = 'ouvindo você';
       if (parcialAppTimer) clearTimeout(parcialAppTimer);
@@ -3385,13 +3548,13 @@
               vv.addEventListener('scroll', ajustarTeclado); }
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('service-worker.js').catch(function () {});
+        navigator.serviceWorker.register('service-worker.js?v=7.1').catch(function () {});
       });
     }
   })();
 </script>
 
-<script src="IA/emocao.js"></script>
-<script src="IA/rosto.js"></script>
+<script src="IA/emocao.js?v=7.1"></script>
+<script src="IA/rosto.js?v=7.1"></script>
 </body>
 </html>

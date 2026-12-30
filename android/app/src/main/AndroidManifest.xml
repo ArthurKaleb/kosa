@@ -9,6 +9,19 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Android 11+: sem isto o reconhecedor de voz e o TTS do
+         aparelho ficam invisiveis para o app (queries) -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
     <application
         android:label="KOSA"
         android:icon="@drawable/ic_bolinha"
@@ -30,6 +43,7 @@
             android:theme="@style/TemaCara"
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <service android:name=".BolinhaService" android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="microphone|specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Bolinha flutuante da KOSA sobre outros aplicativos, ouvindo o dono" />

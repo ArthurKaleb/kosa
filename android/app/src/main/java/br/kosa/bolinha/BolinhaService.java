@@ -4,8 +4,15 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.Manifest;
+import android.animation.ValueAnimator;
 import android.app.Service;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
@@ -27,12 +34,14 @@ import java.util.Locale;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -62,6 +71,8 @@ public class BolinhaService extends Service {
     public static final String ACAO_ABRIR_SITE = "br.kosa.bolinha.ABRIR_SITE";
     public static final String ACAO_MUTAR = "br.kosa.bolinha.MUTAR";
     public static final String ACAO_SAIR = "br.kosa.bolinha.SAIR";
+    /** Boot: sobe so a bolinha, sem microfone (ver BootReceiver). */
+    public static final String EXTRA_SEM_MIC = "br.kosa.bolinha.SEM_MIC";
     public static volatile boolean rodando = false;
     public static volatile BolinhaService instancia;
     public static volatile boolean appAberto = false; // bolinha nao existe dentro do app
@@ -83,6 +94,14 @@ public class BolinhaService extends Service {
     private String falaPendente; private int tokenPendente; // v1.9: fala pedida antes do TTS nascer nao se perde
     private MediaPlayer tocador; // audio da Faber tocado pelo nativo (v1.5)
     private boolean caraAberta = false; private MascoteView caraGrande;
+    private long caraAbertaDesde = 0; // watchdog da cara (v2.0)
+    // FGS microphone explicito (v2.0): mic so depois de o app abrir
+    // na frente e promover; do boot/reinicio do sistema, specialUse.
+    private boolean micLiberado = false;
+    private boolean ouvidoSemPermissao = false;
+    private boolean reconhecedorIndisponivel = false;
+    private boolean avisouSemReconhecedor = false;
+    private ValueAnimator animEncaixe; // encaixe na borda ao soltar
     private LinearLayout alvoSair; private TextView alvoCirculo;
     private boolean sobreAlvo = false;
     private String ultimaParcial = "";
@@ -111,19 +130,28 @@ public class BolinhaService extends Service {
         instancia = this;
         mutada = getSharedPreferences("kosa", MODE_PRIVATE).getBoolean("mutada", false);
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-        virarPrimeiroPlano();
+        // Nasce SEM microfone (specialUse): quem promove a
+        // microphone e o onStartCommand vindo do app aberto.
+        // Do boot ou de reinicio do sistema o mic nunca liga sozinho.
+        virarPrimeiroPlanoSemMic();
         criarWeb();
-        esconderWeb();
+        try { esconderWeb(); } catch (Exception ignored) {}
         criarBolinha();
         criarTts();
         criarReconhecedor();
         if (bolinha != null) bolinha.setMutada(mutada);
-        relogio.postDelayed(this::ligarOuvido, 1200);
         relogio.postDelayed(this::vigia, 3000);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String acao = intent != null ? intent.getAction() : null;
+        // Intent comum = MainActivity aberta na frente: promove a
+        // microphone. Boot (EXTRA_SEM_MIC), acoes da notificacao e
+        // reinicio pelo sistema (intent nula) NAO promovem.
+        if (intent != null && acao == null
+                && !intent.getBooleanExtra(EXTRA_SEM_MIC, false)) {
+            promoverMic();
+        }
         if (ACAO_ABRIR_SITE.equals(acao)) abrirSite();
         else if (ACAO_MUTAR.equals(acao)) alternarMudo();
         else if (ACAO_SAIR.equals(acao)) {
@@ -142,7 +170,10 @@ public class BolinhaService extends Service {
         if (reconhecedor != null) { reconhecedor.destroy(); reconhecedor = null; }
         fecharCara();
         esconderAlvo();
-        if (bolinha != null && bolinha.getParent() != null) wm.removeView(bolinha);
+        cancelarEncaixe();
+        try {
+            if (bolinha != null && bolinha.getParent() != null) wm.removeView(bolinha);
+        } catch (Exception ignored) {}
         if (bolinha != null) bolinha.encerrar();
         pararTocador();
         if (tts != null) { tts.stop(); tts.shutdown(); }
@@ -165,10 +196,26 @@ public class BolinhaService extends Service {
     private void vigia() {
         try {
             if (appAberto) {
-                if (bolinha != null && bolinha.getParent() != null)
-                    wm.removeView(bolinha);
+                try {
+                    if (bolinha != null && bolinha.getParent() != null)
+                        wm.removeView(bolinha);
+                } catch (Exception ignored) {}
             } else if (!caraAberta) {
                 garantirBolinha();
+            }
+            // Watchdog da cara (v2.0): cara marcada aberta mas a
+            // Activity nunca apareceu/morreu = bolinha volta, em vez
+            // de sumir pra sempre. Cara viva: mudo/pulso em dia.
+            if (caraAberta) {
+                if (CaraActivity.instancia == null
+                        && System.currentTimeMillis() - caraAbertaDesde > 6000) {
+                    caraAberta = false;
+                    caraGrande = null;
+                    if (!appAberto) garantirBolinha();
+                } else if (caraGrande != null) {
+                    caraGrande.setMutada(mutada);
+                    caraGrande.setFalando(falando); // pulso idempotente
+                }
             }
             if (entregando && System.currentTimeMillis() - entregandoDesde > 4000) {
                 entregando = false; // callback perdido nao trava a fila
@@ -191,27 +238,101 @@ public class BolinhaService extends Service {
         relogio.postDelayed(this::vigia, 4000);
     }
 
+    /** Bolinha sempre de pe fora do app: limita a tela e, se a view
+     *  morreu (parent fantasma, addView recusado), RECRIA a view do
+     *  zero uma vez em vez de desistir (v2.0). */
     private void garantirBolinha() {
-        if (bolinha == null || appAberto || caraAberta) return;
-        int largura = getResources().getDisplayMetrics().widthPixels;
-        int altura = getResources().getDisplayMetrics().heightPixels;
-        paramsBolinha.x = Math.max(0, Math.min(paramsBolinha.x, largura - dp(64)));
-        paramsBolinha.y = Math.max(0, Math.min(paramsBolinha.y, altura - dp(64)));
+        if (appAberto || caraAberta) return;
+        if (bolinha == null || paramsBolinha == null) criarEstruturaBolinha();
+        limitarBolinha();
         try {
             if (bolinha.getParent() == null) wm.addView(bolinha, paramsBolinha);
             else wm.updateViewLayout(bolinha, paramsBolinha);
+            return;
+        } catch (Exception e) {
+            // view morta: descarta e recria
+            try { if (bolinha.getParent() != null) wm.removeView(bolinha); }
+            catch (Exception ignored) {}
+            try { bolinha.encerrar(); } catch (Exception ignored) {}
+            bolinha = null;
+            paramsBolinha = null;
+        }
+        criarEstruturaBolinha();
+        limitarBolinha();
+        try {
+            wm.addView(bolinha, paramsBolinha);
         } catch (Exception e) {
             ultimoStatus = "sem permissao de sobrepor — abra o app";
             atualizarNotificacao();
         }
     }
 
+    /** Bolinha inteira dentro da tela, sempre. */
+    private void limitarBolinha() {
+        if (paramsBolinha == null) return;
+        int largura = getResources().getDisplayMetrics().widthPixels;
+        int altura = getResources().getDisplayMetrics().heightPixels;
+        paramsBolinha.x = Math.max(0, Math.min(paramsBolinha.x, largura - dp(64)));
+        paramsBolinha.y = Math.max(0, Math.min(paramsBolinha.y, altura - dp(64)));
+    }
     // ---------- primeiro plano / notificacao ----------
-    private void virarPrimeiroPlano() {
+    private void virarPrimeiroPlanoSemMic() {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         nm.createNotificationChannel(new NotificationChannel(
             "kosa", "KOSA", NotificationManager.IMPORTANCE_LOW));
-        startForeground(1, notificacao());
+        micLiberado = false;
+        ultimoStatus = "abra o app para ela ouvir";
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(1, notificacao(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(1, notificacao());
+            }
+        } catch (Exception e) {
+            // nem specialUse o sistema deixou (boot restrito):
+            // tenta o minimo; se nem isso, o vigia/notificacao
+            // nao existem e o app aberto recria o servico
+            try { startForeground(1, notificacao()); }
+            catch (Exception ignored) {}
+        }
+    }
+
+    /** App aberto na frente + microfone permitido: promove o FGS a
+     *  microphone (tipo explicito) e so entao o ouvido liga. */
+    private void promoverMic() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            micLiberado = false;
+            ultimoStatus = "sem permissao de microfone — abra o app";
+            atualizarNotificacao();
+            return;
+        }
+        ouvidoSemPermissao = false;
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(1, notificacao(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                        | ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else if (Build.VERSION.SDK_INT >= 30) {
+                startForeground(1, notificacao(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            } else {
+                startForeground(1, notificacao());
+            }
+            micLiberado = true;
+            if (!mutada) {
+                ultimoStatus = "ouvindo";
+                atualizarNotificacao();
+            }
+            relogio.postDelayed(this::ligarOuvido, 600);
+        } catch (Exception e) {
+            // sistema recusou microphone agora (background): fica
+            // specialUse, bolinha viva, ouvido espera o app abrir
+            micLiberado = false;
+            ultimoStatus = "abra o app para ela ouvir";
+            atualizarNotificacao();
+        }
     }
 
     private Notification notificacao() {
@@ -253,28 +374,81 @@ public class BolinhaService extends Service {
     private void criarWeb() {
         web = new WebView(this);
         WebSettings s = web.getSettings();
+        // So o que o site precisa (v2.0): JS, armazenamento local
+        // (chaves/memoria) e audio sem gesto. Arquivo local, conteudo
+        // do aparelho, janela nova e conteudo misto: desligados.
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true); // chaves e memoria ficam salvas aqui
         s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setJavaScriptCanOpenWindowsAutomatically(false);
+        s.setSupportMultipleWindows(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setSafeBrowsingEnabled(true);
         s.setUserAgentString(s.getUserAgentString() + " KOSA-Android");
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView v, String url) {
                 // sincroniza o mudo guardado e entrega frases represadas
                 chamarSite("window.kosaDefinirMutado && window.kosaDefinirMutado(" + mutada + ")");
-                ultimoStatus = mutada ? "em silencio" : "ouvindo";
+                if (micLiberado) ultimoStatus = mutada ? "em silencio" : "ouvindo";
                 atualizarNotificacao();
                 entregarProxima();
             }
+
+            /** Navegacao so dentro do site da KOSA; link de fora abre
+             *  no navegador, esquema estranho nao abre nada. */
+            @Override public boolean shouldOverrideUrlLoading(
+                    WebView v, WebResourceRequest pedido) {
+                Uri url = pedido.getUrl();
+                if (url == null) return true;
+                if ("https".equals(url.getScheme())
+                        && "arthurkaleb.github.io".equals(url.getHost())) {
+                    return false; // o proprio site
+                }
+                if ("http".equals(url.getScheme())
+                        || "https".equals(url.getScheme())) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, url)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Exception ignored) {}
+                }
+                return true;
+            }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            /** So microfone, so para a origem do site, so com a
+             *  permissao do Android concedida. Camera e o resto: nao. */
             @Override public void onPermissionRequest(PermissionRequest pedido) {
-                pedido.grant(pedido.getResources());
+                Uri origem = pedido.getOrigin();
+                boolean siteKosa = origem != null
+                    && "https".equals(origem.getScheme())
+                    && "arthurkaleb.github.io".equals(origem.getHost());
+                boolean micOk = checkSelfPermission(
+                        Manifest.permission.RECORD_AUDIO)
+                    == PackageManager.PERMISSION_GRANTED;
+                java.util.List<String> conceder = new ArrayList<>();
+                if (siteKosa && micOk) {
+                    for (String recurso : pedido.getResources()) {
+                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE
+                                .equals(recurso)) {
+                            conceder.add(recurso);
+                        }
+                    }
+                }
+                if (conceder.isEmpty()) pedido.deny();
+                else pedido.grant(conceder.toArray(new String[0]));
+            }
+
+            @Override public void onGeolocationPermissionsShowPrompt(
+                    String origem,
+                    android.webkit.GeolocationPermissions.Callback resposta) {
+                resposta.invoke(origem, false, false); // sem localizacao
             }
         });
         web.addJavascriptInterface(new Ponte(), "KosaApp");
         web.loadUrl(SITE);
     }
-
     /** Chamado pelo site (?app=1): estado do ouvido e da fala. */
     public class Ponte {
         // v1.7 diagnostico visivel: etapa da cadeia na notificacao
@@ -299,7 +473,13 @@ public class BolinhaService extends Service {
             relogio.post(() -> falarNativo(texto, token));
         }
         @JavascriptInterface public void pararFala(boolean v) {
-            relogio.post(() -> { if (tts != null) tts.stop(); pararTocador(); });
+            relogio.post(() -> {
+                if (tts != null) tts.stop();
+                pararTocador();
+                // tts.stop() nem sempre avisa o fim: o nativo destrava
+                definirFalando(false);
+                relogio.postDelayed(BolinhaService.this::ligarOuvido, 500);
+            });
         }
         // v1.5 (Arthur: bolinha com voz do Google, dentro do app Faber):
         // o site gera o audio da Faber e o nativo toca — audivel dentro
@@ -309,9 +489,7 @@ public class BolinhaService extends Service {
         }
         @JavascriptInterface public void falando(boolean esta) {
             relogio.post(() -> {
-                falando = esta;
-                if (bolinha != null) bolinha.setFalando(esta);
-                if (caraGrande != null) caraGrande.setFalando(esta);
+                definirFalando(esta);
                 if (esta) pararOuvido();          // nao ouve a si mesma
                 else relogio.postDelayed(BolinhaService.this::ligarOuvido, 700);
             });
@@ -320,6 +498,23 @@ public class BolinhaService extends Service {
 
     private void chamarSite(String js) {
         if (web != null) web.evaluateJavascript(js, null);
+    }
+
+    /** Estado de fala num lugar so: bolinha e cara pulsam juntas,
+     *  venha o aviso do site ou do TTS/MediaPlayer nativos. */
+    private void definirFalando(boolean esta) {
+        falando = esta;
+        if (bolinha != null) bolinha.setFalando(esta);
+        if (caraGrande != null) caraGrande.setFalando(esta);
+    }
+
+    /** Watchdog da CaraActivity: mudo e pulso ressincronizados. */
+    public void sincronizarCara(MascoteView vista) {
+        if (vista == null) return;
+        caraAberta = true;
+        caraGrande = vista;
+        vista.setMutada(mutada);
+        vista.setFalando(falando);
     }
 
     // Frase transcrita nunca se perde calada (v1.4): fila com
@@ -365,7 +560,16 @@ public class BolinhaService extends Service {
 
     // ---------- bolinha ----------
     private void criarBolinha() {
+        criarEstruturaBolinha();
+        garantirBolinha(); // vigia tira se o app estiver aberto
+    }
+
+    /** View + posicao (onde ele deixou). Recriavel: garantirBolinha
+     *  chama de novo se a view anterior morrer. */
+    private void criarEstruturaBolinha() {
         bolinha = new MascoteView(this);
+        bolinha.setMutada(mutada);
+        bolinha.setFalando(falando);
         SharedPreferences prefs = getSharedPreferences("kosa", MODE_PRIVATE);
         int largura = getResources().getDisplayMetrics().widthPixels;
         int altura = getResources().getDisplayMetrics().heightPixels;
@@ -378,78 +582,137 @@ public class BolinhaService extends Service {
         // cantinho, onde ele deixou da ultima vez (nao passeia)
         paramsBolinha.x = prefs.getInt("bolinhaX", largura - dp(80));
         paramsBolinha.y = prefs.getInt("bolinhaY", altura - dp(220));
-
-        bolinha.setOnTouchListener(new View.OnTouchListener() {
-            private int inicioX, inicioY;
-            private float toqueX, toqueY;
-            private long quando, ultimoToque;
-            private boolean arrastou, segurou;
-            private final Runnable segurar = () -> { segurou = true; abrirSite(); };
-
-            @Override public boolean onTouch(View v, MotionEvent e) {
-                switch (e.getAction()) {
-                    case MotionEvent.ACTION_DOWN:
-                        inicioX = paramsBolinha.x; inicioY = paramsBolinha.y;
-                        toqueX = e.getRawX(); toqueY = e.getRawY();
-                        quando = System.currentTimeMillis();
-                        arrastou = false; segurou = false;
-                        relogio.postDelayed(segurar, 550);
-                        return true;
-                    case MotionEvent.ACTION_MOVE:
-                        if (Math.abs(e.getRawX() - toqueX) > dp(8)
-                                || Math.abs(e.getRawY() - toqueY) > dp(8)) {
-                            arrastou = true;
-                            relogio.removeCallbacks(segurar);
-                        }
-                        if (arrastou) {
-                            paramsBolinha.x = inicioX + (int) (e.getRawX() - toqueX);
-                            paramsBolinha.y = inicioY + (int) (e.getRawY() - toqueY);
-                            wm.updateViewLayout(bolinha, paramsBolinha);
-                            mostrarAlvo(); // "mova para baixo para sair"
-                            atualizarAlvo();
-                        }
-                        return true;
-                    case MotionEvent.ACTION_UP:
-                        relogio.removeCallbacks(segurar);
-                        esconderAlvo();
-                        if (arrastou && sobreAlvo) {
-                            sobreAlvo = false;
-                            fecharBolinhaDeVez(); // soltou no alvo: fecha
-                        } else if (arrastou) {
-                            getSharedPreferences("kosa", MODE_PRIVATE).edit()
-                                .putInt("bolinhaX", paramsBolinha.x)
-                                .putInt("bolinhaY", paramsBolinha.y).apply();
-                        } else if (!segurou
-                                && System.currentTimeMillis() - quando < 400) {
-                            long agora = System.currentTimeMillis();
-                            if (agora - ultimoToque < 350) {
-                                ultimoToque = 0;
-                                abrirCara();          // toque duplo: tela toda preta, so a cara
-                            } else {
-                                ultimoToque = agora;
-                                // clique simples = silencioso; espera um
-                                // instante para nao confundir com o duplo
-                                relogio.postDelayed(() -> {
-                                    if (ultimoToque != 0) {
-                                        ultimoToque = 0;
-                                        alternarMudo();
-                                    }
-                                }, 360);
-                            }
-                        }
-                        return true;
-                    case MotionEvent.ACTION_CANCEL:
-                        relogio.removeCallbacks(segurar);
-                        esconderAlvo();
-                        sobreAlvo = false;
-                        return true;
-                }
-                return false;
-            }
-        });
-        wm.addView(bolinha, paramsBolinha); // vigia tira se o app estiver aberto
+        limitarBolinha();
+        bolinha.setOnTouchListener(new ToqueBolinha());
     }
 
+    /**
+     * Gestos da bolinha (v2.0, GestureDetector de verdade):
+     * - toque simples CONFIRMADO = silencioso/ouvir. O detector so
+     *   confirma depois da janela do toque duplo, entao duplo NUNCA
+     *   silencia (antes era relogio manual e silenciava 2x);
+     * - toque duplo = cara em tela cheia;
+     * - segurar = abre o app;
+     * - arrastar = move limitada a tela; soltou, encaixa na borda
+     *   mais perto (esquerda/direita) e guarda a posicao;
+     * - arrastar pra baixo ate o alvo e soltar = fecha.
+     */
+    private class ToqueBolinha implements View.OnTouchListener {
+        private int inicioX, inicioY;
+        private float toqueX, toqueY;
+        private boolean arrastou, segurou, duplo;
+        private final GestureDetector gestos = new GestureDetector(
+            BolinhaService.this, new GestureDetector.SimpleOnGestureListener() {
+                @Override public boolean onDown(MotionEvent e) { return true; }
+                @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                    if (!arrastou && !segurou && !duplo) alternarMudo();
+                    return true;
+                }
+                @Override public boolean onDoubleTap(MotionEvent e) {
+                    duplo = true;
+                    cancelarEncaixe();
+                    abrirCara(); // tela toda preta, so a cara
+                    return true;
+                }
+                @Override public void onLongPress(MotionEvent e) {
+                    if (arrastou || duplo) return;
+                    segurou = true;
+                    abrirSite();
+                }
+            });
+
+        @Override public boolean onTouch(View v, MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    cancelarEncaixe();
+                    inicioX = paramsBolinha.x; inicioY = paramsBolinha.y;
+                    toqueX = e.getRawX(); toqueY = e.getRawY();
+                    arrastou = false; segurou = false; duplo = false;
+                    gestos.onTouchEvent(e); // pode marcar duplo aqui
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    gestos.onTouchEvent(e);
+                    if (segurou || duplo) return true;
+                    if (Math.abs(e.getRawX() - toqueX) > dp(8)
+                            || Math.abs(e.getRawY() - toqueY) > dp(8)) {
+                        arrastou = true;
+                    }
+                    if (arrastou) {
+                        paramsBolinha.x = inicioX + (int) (e.getRawX() - toqueX);
+                        paramsBolinha.y = inicioY + (int) (e.getRawY() - toqueY);
+                        limitarBolinha(); // nunca sai da tela
+                        try { wm.updateViewLayout(bolinha, paramsBolinha); }
+                        catch (Exception ignored) {}
+                        mostrarAlvo(); // "mova para baixo para sair"
+                        atualizarAlvo();
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    gestos.onTouchEvent(e);
+                    esconderAlvo();
+                    if (arrastou && sobreAlvo) {
+                        sobreAlvo = false;
+                        fecharBolinhaDeVez(); // soltou no alvo: fecha
+                    } else if (arrastou) {
+                        encaixarNaBorda();
+                    }
+                    // toque simples/duplo/segurar: o GestureDetector cuida
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    gestos.onTouchEvent(e);
+                    esconderAlvo();
+                    sobreAlvo = false;
+                    if (arrastou) encaixarNaBorda();
+                    return true;
+            }
+            return false;
+        }
+    }
+
+    /** Soltou a bolinha: ela desliza pra borda mais perto e fica. */
+    private void encaixarNaBorda() {
+        if (paramsBolinha == null) return;
+        int largura = getResources().getDisplayMetrics().widthPixels;
+        int altura = getResources().getDisplayMetrics().heightPixels;
+        paramsBolinha.y = Math.max(dp(8),
+            Math.min(paramsBolinha.y, altura - dp(72)));
+        int centro = paramsBolinha.x + dp(32);
+        int destinoX = centro < largura / 2 ? dp(8) : largura - dp(72);
+        cancelarEncaixe();
+        if (bolinha == null || bolinha.getParent() == null
+                || paramsBolinha.x == destinoX) {
+            paramsBolinha.x = destinoX;
+            salvarPosicaoBolinha();
+            return;
+        }
+        animEncaixe = ValueAnimator.ofInt(paramsBolinha.x, destinoX);
+        animEncaixe.setDuration(180);
+        animEncaixe.addUpdateListener(a -> {
+            paramsBolinha.x = (int) a.getAnimatedValue();
+            limitarBolinha();
+            try {
+                if (bolinha != null && bolinha.getParent() != null)
+                    wm.updateViewLayout(bolinha, paramsBolinha);
+            } catch (Exception ignored) {}
+        });
+        animEncaixe.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                salvarPosicaoBolinha();
+            }
+        });
+        animEncaixe.start();
+    }
+
+    private void cancelarEncaixe() {
+        if (animEncaixe != null) { animEncaixe.cancel(); animEncaixe = null; }
+    }
+
+    private void salvarPosicaoBolinha() {
+        if (paramsBolinha == null) return;
+        getSharedPreferences("kosa", MODE_PRIVATE).edit()
+            .putInt("bolinhaX", paramsBolinha.x)
+            .putInt("bolinhaY", paramsBolinha.y).apply();
+    }
     private void alternarMudo() {
         mutada = !mutada;
         getSharedPreferences("kosa", MODE_PRIVATE).edit()
@@ -458,7 +721,8 @@ public class BolinhaService extends Service {
         if (bolinha != null) bolinha.setMutada(mutada);
         if (caraGrande != null) caraGrande.setMutada(mutada);
         chamarSite("window.kosaDefinirMutado && window.kosaDefinirMutado(" + mutada + ")");
-        if (mutada) pararOuvido(); else ligarOuvido();
+        if (mutada) pararOuvido();
+        else { ouvidoSemPermissao = false; ligarOuvido(); }
         atualizarNotificacao();
         Toast.makeText(this, mutada ? "KOSA em silencio" : "KOSA ouvindo",
             Toast.LENGTH_SHORT).show();
@@ -475,8 +739,9 @@ public class BolinhaService extends Service {
     /** Activity aberta: site entra nela e a bolinha some. */
     public void anexarSite(FrameLayout caixa) {
         appAberto = true; fecharCara();
+        if (!micLiberado) promoverMic(); // app na frente: mic pode
         if (esconderijo != null && esconderijo.getParent() != null) {
-            wm.removeView(esconderijo);
+            try { wm.removeView(esconderijo); } catch (Exception ignored) {}
             esconderijo = null;
         }
         if (web.getParent() != null) ((android.view.ViewGroup) web.getParent()).removeView(web);
@@ -504,7 +769,11 @@ public class BolinhaService extends Service {
     private void abrirCara() {
         if (caraAberta) return;
         caraAberta = true; // vigia nao traz a bolinha de volta
-        if (bolinha != null && bolinha.getParent() != null) wm.removeView(bolinha);
+        caraAbertaDesde = System.currentTimeMillis(); // watchdog
+        try {
+            if (bolinha != null && bolinha.getParent() != null)
+                wm.removeView(bolinha);
+        } catch (Exception ignored) {}
         try {
             startActivity(new Intent(this, CaraActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
@@ -518,10 +787,14 @@ public class BolinhaService extends Service {
     /** CaraActivity na frente: ela assume, bolinha some. */
     public void registrarCara(MascoteView vista) {
         caraAberta = true;
+        caraAbertaDesde = System.currentTimeMillis();
         caraGrande = vista;
         vista.setMutada(mutada);
         vista.setFalando(falando);
-        if (bolinha != null && bolinha.getParent() != null) wm.removeView(bolinha);
+        try {
+            if (bolinha != null && bolinha.getParent() != null)
+                wm.removeView(bolinha);
+        } catch (Exception ignored) {}
     }
 
     /** Cara saiu (voltar, home, recentes): bolinha volta no cantinho. */
@@ -603,7 +876,7 @@ public class BolinhaService extends Service {
         int alvoY = altura - dp(42 + 28 + 6 + 36);
         int centroX = paramsBolinha.x + dp(32);
         int centroY = paramsBolinha.y + dp(32);
-        boolean perto = Math.hypot(centroX - alvoX, centroY - alvoY) < dp(78);
+        boolean perto = Math.hypot(centroX - alvoX, centroY - alvoY) < dp(96);
         if (perto != sobreAlvo) {
             sobreAlvo = perto;
             pintarAlvo(perto); // acendeu: soltando aqui, fecha
@@ -620,7 +893,11 @@ public class BolinhaService extends Service {
         getSharedPreferences("kosa", MODE_PRIVATE).edit()
             .putBoolean("desligada", true).apply();
         esconderAlvo();
-        if (bolinha != null && bolinha.getParent() != null) wm.removeView(bolinha);
+        cancelarEncaixe();
+        try {
+            if (bolinha != null && bolinha.getParent() != null)
+                wm.removeView(bolinha);
+        } catch (Exception ignored) {}
         Toast.makeText(this, "KOSA desligada — abra o app para voltar",
             Toast.LENGTH_SHORT).show();
         stopSelf();
@@ -694,6 +971,8 @@ public class BolinhaService extends Service {
                 relogio.post(() -> {
                     ultimoStatus = "falando";
                     atualizarNotificacao();
+                    definirFalando(true); // pulso bolinha/cara
+                    pararOuvido();        // nao ouve a si mesma
                     chamarSite("window.kosaInicioFalaApp && window.kosaInicioFalaApp(" + id + ")");
                 });
             }
@@ -701,15 +980,20 @@ public class BolinhaService extends Service {
             @Override public void onError(String id) { erroFala(id, -1); }
             @Override public void onError(String id, int codigo) { erroFala(id, codigo); }
             private void fimFala(String id) {
-                relogio.post(() -> chamarSite(
-                    "window.kosaFimFalaApp && window.kosaFimFalaApp(" + id + ")"));
+                relogio.post(() -> {
+                    definirFalando(false);
+                    chamarSite("window.kosaFimFalaApp && window.kosaFimFalaApp(" + id + ")");
+                    relogio.postDelayed(BolinhaService.this::ligarOuvido, 600);
+                });
             }
             private void erroFala(String id, int codigo) {
                 relogio.post(() -> {
+                    definirFalando(false);
                     ultimoStatus = "erro de voz " + codigo + " — reserva";
                     atualizarNotificacao();
                     chamarSite("window.kosaErroFalaApp && window.kosaErroFalaApp("
                         + id + ", " + codigo + ")");
+                    relogio.postDelayed(BolinhaService.this::ligarOuvido, 600);
                 });
             }
         });
@@ -740,6 +1024,7 @@ public class BolinhaService extends Service {
         opcoes.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
         int r = tts.speak(texto, TextToSpeech.QUEUE_FLUSH, opcoes, String.valueOf(token));
         if (r == TextToSpeech.ERROR) {
+            definirFalando(false);
             ultimoStatus = "voz recusou falar — reserva";
             atualizarNotificacao();
             chamarSite("window.kosaErroFalaApp && window.kosaErroFalaApp("
@@ -770,26 +1055,40 @@ public class BolinhaService extends Service {
             tocador.setDataSource(arquivo.getAbsolutePath());
             tocador.setOnCompletionListener(mp -> {
                 pararTocador();
+                definirFalando(false);
                 chamarSite("window.kosaFimTrechoApp && window.kosaFimTrechoApp('"
                     + id + "')");
+                relogio.postDelayed(this::ligarOuvido, 500);
             });
             tocador.setOnErrorListener((mp, qual, extra) -> {
                 pararTocador();
+                definirFalando(false);
                 chamarSite("window.kosaFimTrechoApp && window.kosaFimTrechoApp('"
                     + id + "')");
+                relogio.postDelayed(this::ligarOuvido, 500);
                 return true;
             });
             tocador.prepare();
+            definirFalando(true); // pulso bolinha/cara
+            pararOuvido();        // nao ouve a si mesma
+            pedirFocoAudio();
             tocador.start();
         } catch (Exception e) {
             pararTocador();
+            definirFalando(false);
             chamarSite("window.kosaFimTrechoApp && window.kosaFimTrechoApp('"
                 + id + "')");
+            relogio.postDelayed(this::ligarOuvido, 500);
         }
     }
 
     private void esconderWeb() {
-        if (web.getParent() != null) ((FrameLayout) web.getParent()).removeView(web);
+        if (web.getParent() != null)
+            ((android.view.ViewGroup) web.getParent()).removeView(web);
+        if (!Settings.canDrawOverlays(this)) {
+            esconderijo = null; // WebView fica so referenciada, viva
+            return;
+        }
         esconderijo = new FrameLayout(this);
         esconderijo.addView(web, new FrameLayout.LayoutParams(dp(2), dp(2)));
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
@@ -799,17 +1098,23 @@ public class BolinhaService extends Service {
                 | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
-        wm.addView(esconderijo, params);
+        try { wm.addView(esconderijo, params); }
+        catch (Exception e) { esconderijo = null; }
     }
 
     // ---------- ouvido nativo (reconhecedor do Android, pt-BR) ----------
     private void criarReconhecedor() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            Toast.makeText(this,
-                "Este aparelho nao tem reconhecedor de voz; ela so ouve no site aberto",
-                Toast.LENGTH_LONG).show();
+            reconhecedorIndisponivel = true;
+            if (!avisouSemReconhecedor) {
+                avisouSemReconhecedor = true;
+                Toast.makeText(this,
+                    "Este aparelho nao tem reconhecedor de voz; ela so ouve no site aberto",
+                    Toast.LENGTH_LONG).show();
+            }
             return;
         }
+        reconhecedorIndisponivel = false;
         reconhecedor = SpeechRecognizer.createSpeechRecognizer(this);
         reconhecedor.setRecognitionListener(new RecognitionListener() {
             @Override public void onResults(Bundle resultados) {
@@ -842,9 +1147,12 @@ public class BolinhaService extends Service {
                 }
                 ultimaParcial = "";
                 if (erro == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                    // sem loop de erro: so volta quando o app abrir
+                    // e promover o mic de novo (promoverMic limpa)
+                    ouvidoSemPermissao = true;
+                    micLiberado = false;
                     ultimoStatus = "sem permissao de microfone — abra o app";
                     atualizarNotificacao();
-                    relogio.postDelayed(BolinhaService.this::ligarOuvido, 8000);
                     return;
                 }
                 falhasOuvido++;
@@ -904,7 +1212,22 @@ public class BolinhaService extends Service {
     }
 
     private void ligarOuvido() {
-        if (reconhecedor == null || reconhecendo || aguardandoResultado || mutada || falando || !ouvidoLigado) return;
+        // Escuta nativa so com FGS microphone promovido (app ja
+        // aberto uma vez) e permissao concedida: do boot, nunca.
+        if (!micLiberado || ouvidoSemPermissao) return;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            ouvidoSemPermissao = true;
+            ultimoStatus = "sem permissao de microfone — abra o app";
+            atualizarNotificacao();
+            return;
+        }
+        if (reconhecedor == null) {
+            if (reconhecedorIndisponivel) return;
+            criarReconhecedor(); // nasceu depois / foi recriado
+            if (reconhecedor == null) return;
+        }
+        if (reconhecendo || aguardandoResultado || mutada || falando || !ouvidoLigado) return;
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
             RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);

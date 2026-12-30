@@ -24,25 +24,51 @@ public class MascoteView extends View {
     private float piscar = 1f;      // 1 aberto, 0 fechado
     private float pulso = 0f;       // escala ao falar
     private boolean viva = true;
+    private boolean relogiosAtivos = false;
+    private boolean pulsando = false; // v2.0: uma cadeia de pulso so
 
     public MascoteView(Context c) {
         super(c);
         tinta.setColor(Color.BLACK);
-        agendarPiscada();
-        agendarOlhar();
     }
 
     public void setMutada(boolean m) { mutada = m; invalidate(); }
-    public void setFalando(boolean f) { falando = f; if (f) pulsar(); }
+    public void setFalando(boolean f) {
+        falando = f;
+        if (f) pulsar(); // idempotente: chamar 10x nao empilha pulso
+        else { pulso = 0f; invalidate(); }
+    }
 
     public void encerrar() {
         viva = false;
+        relogiosAtivos = false;
+        pulsando = false;
         relogio.removeCallbacksAndMessages(null);
+    }
+
+    // Relogios (piscada/olhar/pulso) so rodam com a view na tela:
+    // bolinha escondida dentro do app nao gasta bateria piscando.
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (viva && !relogiosAtivos) {
+            relogiosAtivos = true;
+            agendarPiscada();
+            agendarOlhar();
+            if (falando) pulsar();
+        }
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        relogiosAtivos = false;
+        pulsando = false;
+        relogio.removeCallbacksAndMessages(null);
+        piscar = 1f; olharX = 0f; pulso = 0f;
+        super.onDetachedFromWindow();
     }
 
     private void agendarPiscada() {
         relogio.postDelayed(() -> {
-            if (!viva) return;
+            if (!viva || !relogiosAtivos) return;
             piscar = 0.08f; invalidate();
             relogio.postDelayed(() -> { piscar = 1f; invalidate(); }, 130);
             agendarPiscada();
@@ -51,7 +77,7 @@ public class MascoteView extends View {
 
     private void agendarOlhar() {
         relogio.postDelayed(() -> {
-            if (!viva) return;
+            if (!viva || !relogiosAtivos) return;
             olharX = (float) (Math.random() * 1.6 - 0.8);
             invalidate();
             relogio.postDelayed(() -> { olharX = 0f; invalidate(); }, 900);
@@ -60,10 +86,18 @@ public class MascoteView extends View {
     }
 
     private void pulsar() {
-        if (!viva || !falando) { pulso = 0f; invalidate(); return; }
+        if (pulsando) return; // cadeia ja rodando (watchdog chama sempre)
+        pulsando = true;
+        passoPulso();
+    }
+
+    private void passoPulso() {
+        if (!viva || !falando || !relogiosAtivos) {
+            pulsando = false; pulso = 0f; invalidate(); return;
+        }
         pulso = 0.05f + (float) Math.random() * 0.05f;
         invalidate();
-        relogio.postDelayed(this::pulsar, 140);
+        relogio.postDelayed(this::passoPulso, 140);
     }
 
     @Override protected void onDraw(Canvas cv) {
