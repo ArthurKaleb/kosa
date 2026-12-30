@@ -386,6 +386,16 @@ public class BolinhaService extends Service {
         s.setSupportMultipleWindows(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setSafeBrowsingEnabled(true);
+        // v2.1: viewport de celular de verdade. Sem isto a WebView
+        // usa largura larga (~980px) com zoom e a tela sai gigante
+        // e cortada (print do Arthur 30/12).
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
+        s.setDisplayZoomControls(false);
+        s.setTextZoom(100);
+        web.setInitialScale(100);
         s.setUserAgentString(s.getUserAgentString() + " KOSA-Android");
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView v, String url) {
@@ -748,6 +758,11 @@ public class BolinhaService extends Service {
         caixa.addView(web, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT));
+        // v2.1: ao voltar pra tela, forca recalculo de layout/zoom
+        web.setInitialScale(100);
+        web.requestLayout();
+        web.post(() -> chamarSite(
+            "window.dispatchEvent(new Event('resize'))"));
         if (bolinha != null && bolinha.getParent() != null) wm.removeView(bolinha);
     }
 
@@ -1090,9 +1105,14 @@ public class BolinhaService extends Service {
             return;
         }
         esconderijo = new FrameLayout(this);
-        esconderijo.addView(web, new FrameLayout.LayoutParams(dp(2), dp(2)));
+        // v2.1: escondida em tamanho de tela (invisivel, sem toque).
+        // Em 2dp o viewport encolhia e ao abrir vinha zoom gigante.
+        int larg = getResources().getDisplayMetrics().widthPixels;
+        int alt = getResources().getDisplayMetrics().heightPixels;
+        esconderijo.setAlpha(0f);
+        esconderijo.addView(web, new FrameLayout.LayoutParams(larg, alt));
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-            dp(2), dp(2),
+            larg, alt,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,

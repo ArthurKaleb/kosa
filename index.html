@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#f6f6f3">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="KOSA">
-<link rel="manifest" href="manifest.json?v=7.1">
+<link rel="manifest" href="manifest.json?v=7.2">
 <link rel="icon" type="image/png" sizes="192x192" href="l192.png">
 <link rel="apple-touch-icon" href="l192.png">
 <title>KOSA — IA própria do Arthur</title>
@@ -343,6 +343,18 @@
     .canto-hora { display: none; }
   }
   body.modo-app .canto-hora { display: none; }
+  /* v7.2: dentro do app, layout de celular sempre — mesmo se a
+     WebView entregar viewport largo, nada de painel lateral gigante */
+  body.modo-app .grade { grid-template-columns: 1fr; }
+  body.modo-app .lado { display: none; }
+  body.modo-app .palco { padding: 16px; }
+  body.modo-app .palco-nome { top: 29%; width: 94vw; height: 76px; }
+  body.modo-app .estado { top: calc(29% + 52px); max-width: 94vw;
+    overflow: hidden; text-overflow: ellipsis; }
+  body.modo-app .linha-resposta { top: calc(29% + 82px);
+    width: calc(100vw - 40px); white-space: normal; }
+  body.modo-app form { width: calc(100vw - 32px); }
+  html, body { max-width: 100vw; overflow-x: hidden; }
 </style>
 </head>
 <body>
@@ -421,7 +433,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v7.1</span>
+  <span class="versao" id="versao">v7.2</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -459,9 +471,9 @@
 <button class="tres-pontos" id="tres-pontos" aria-label="Histórico do chat" title="Histórico do chat">···</button>
 <div class="historico" id="historico"><div class="conteudo"><h2>Histórico</h2><div id="log"></div></div></div>
 
-<script src="jarvis.js?v=7.1"></script>
-<script src="sistema.js?v=7.1"></script>
-<script src="modelo-proprio.js?v=7.1"></script>
+<script src="jarvis.js?v=7.2"></script>
+<script src="sistema.js?v=7.2"></script>
+<script src="modelo-proprio.js?v=7.2"></script>
 <script>
   var log = document.getElementById('log');
   var linha = document.getElementById('linha-resposta');
@@ -3548,13 +3560,13 @@
               vv.addEventListener('scroll', ajustarTeclado); }
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('service-worker.js?v=7.1').catch(function () {});
+        navigator.serviceWorker.register('service-worker.js?v=7.2').catch(function () {});
       });
     }
   })();
 </script>
 
-<script src="IA/emocao.js?v=7.1"></script>
-<script src="IA/rosto.js?v=7.1"></script>
+<script src="IA/emocao.js?v=7.2"></script>
+<script src="IA/rosto.js?v=7.2"></script>
 </body>
 </html>
