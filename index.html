@@ -402,7 +402,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v6.7</span>
+  <span class="versao" id="versao">v6.8</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -512,6 +512,7 @@
     if (window.RostoIA) RostoIA.respostaKosa(texto); // IA do rosto reage à resposta
     add(texto, 'bot', meta);
     mostrarEmLinha(texto);
+    if (typeof statusApp === 'function') statusApp('respondendo: "' + String(texto).slice(0, 40) + '"');
     if (acao && typeof executarAcaoVoz === 'function' && executarAcaoVoz(acao)) return;
     if (typeof falar === 'function') falar(texto);
   }
@@ -2004,6 +2005,7 @@
     if (!jaRegistrado && window.RostoIA) RostoIA.mensagemUsuario(text); // IA do rosto reage à mensagem
     if (!jaRegistrado) add(text, 'user'); // só no histórico, não aparece na tela
     estado.textContent = 'processando';
+    statusApp('pensando…');
     var feito = function () { estado.textContent = 'aguardando ordens'; };
     if (modoModelo === 'nosso') {
       estado.textContent = 'carregando nosso modelo…';
@@ -2032,6 +2034,7 @@
         ? 'sem chave de API — clica em "api" embaixo e cola a chave grátis do Gemini; por enquanto respondo no modo antigo'
         : 'API falhou (' + e.message + ') — respondendo no modo antigo, sem fingir';
       estado.textContent = aviso;
+      statusApp(aviso.slice(0, 70));
       return perguntarHibrida(text, aviso);
     }).then(feito, feito);
   }
@@ -2143,6 +2146,10 @@
   function avisarApp(metodo, valor) {
     try { if (window.KosaApp && window.KosaApp[metodo]) window.KosaApp[metodo](valor); } catch (e) {}
   }
+  // v6.8 diagnostico visivel (Arthur: "ele nao responde"): cada etapa
+  // da cadeia aparece na notificacao do app — ouviu, pensando,
+  // respondendo, falando ou o erro exato. Nada falha calado.
+  function statusApp(msg) { if (modoApp) avisarApp('status', String(msg)); }
   var erroVozFatal = false;
   function mostrarErroVoz(msg) {
     erroVozFatal = true; escutando = false;
@@ -2482,7 +2489,7 @@
       var promessa = Promise.race([
         faberSessao.predict(frase),
         new Promise(function (_, reject) {
-          setTimeout(function () { reject(new Error('tempo esgotado')); }, 8000);
+          setTimeout(function () { reject(new Error('tempo esgotado')); }, modoApp ? 5000 : 8000);
         })
       ]).then(function (wav) {
         if (faberCache.size >= 40) faberCache.delete(faberCache.keys().next().value);
@@ -2602,10 +2609,19 @@
     // via KosaApp.tocarAudio) — audivel dentro e fora do app. O TTS
     // nativo virou so reserva se a Faber falhar de verdade.
     if (faberPronta && faberSessao && !faberDesligada) { falarFaber(texto, token); return; }
-    // Espera a Faber (nada de cair pra voz do Google em silencio).
+    // v6.8 (Arthur: "ele nao responde"): no app, esperar a Faber
+    // carregar (download/WASM na WebView escondida) deixava ela muda
+    // por ate 90s. Agora espera no maximo 4s; nao ficou pronta,
+    // responde JA na voz do aparelho e a Faber segue carregando
+    // pra proxima. Responder rapido > voz perfeita calada.
     estado.textContent = 'carregando voz Faber…';
+    statusApp('preparando a voz…');
     armarWatchdog(token, texto + ' ' + texto); // folga pro download/geracao
-    carregarFaber().then(function (ok) {
+    var esperaFaber = modoApp
+      ? Promise.race([carregarFaber(),
+          new Promise(function (r) { setTimeout(function () { r(false); }, 4000); })])
+      : carregarFaber();
+    esperaFaber.then(function (ok) {
       if (token !== falaToken) return;
       if (ok && faberSessao) { estado.textContent = 'falando'; falarFaber(texto, token); }
       else if (modoApp && window.KosaApp && window.KosaApp.falarTexto) {
@@ -3102,7 +3118,9 @@
     var filaApp = [];
     window.kosaOuviu = function (texto) {
       var dito = String(texto || '').trim();
-      if (!dito || ehEco(dito)) return false;
+      if (!dito) return false;
+      if (ehEco(dito)) { statusApp('ignorei eco da minha voz'); return true; }
+      statusApp('ouviu: "' + dito.slice(0, 40) + '" — pensando…');
       if (!escutando) {
         escutando = true;
         try { localStorage.setItem('kosa-microfone', '1'); } catch (e) {}

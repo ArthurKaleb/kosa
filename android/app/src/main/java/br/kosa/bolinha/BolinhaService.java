@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -25,7 +26,6 @@ import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.view.Gravity;
-import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -37,6 +37,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.ValueCallback;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -78,13 +79,18 @@ public class BolinhaService extends Service {
     private final Handler relogio = new Handler(Looper.getMainLooper());
     private TextToSpeech tts; private boolean ttsPronto=false;
     private MediaPlayer tocador; // audio da Faber tocado pelo nativo (v1.5)
-    private FrameLayout telaCara; private MascoteView caraGrande;
+    private boolean caraAberta = false; private MascoteView caraGrande;
+    private LinearLayout alvoSair; private TextView alvoCirculo;
+    private boolean sobreAlvo = false;
     private String ultimaParcial = "";
     private long ultimoInicioOuvido = 0;
     private int falhasOuvido = 0;
     private String ultimoStatus = "ouvindo";
     private final java.util.ArrayDeque<String> filaFrases = new java.util.ArrayDeque<>();
     private boolean entregando = false;
+    private long entregandoDesde = 0;
+    private int tentativasEntrega = 0;
+    private boolean aguardandoResultado = false; // frase falada, resultado a caminho
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
@@ -109,7 +115,11 @@ public class BolinhaService extends Service {
         String acao = intent != null ? intent.getAction() : null;
         if (ACAO_ABRIR_SITE.equals(acao)) abrirSite();
         else if (ACAO_MUTAR.equals(acao)) alternarMudo();
-        else if (ACAO_SAIR.equals(acao)) stopSelf();
+        else if (ACAO_SAIR.equals(acao)) {
+            getSharedPreferences("kosa", MODE_PRIVATE).edit()
+                .putBoolean("desligada", true).apply();
+            stopSelf();
+        }
         return START_STICKY; // sistema matou? ele mesmo religa
     }
 
@@ -120,6 +130,7 @@ public class BolinhaService extends Service {
         pararOuvido();
         if (reconhecedor != null) { reconhecedor.destroy(); reconhecedor = null; }
         fecharCara();
+        esconderAlvo();
         if (bolinha != null && bolinha.getParent() != null) wm.removeView(bolinha);
         if (bolinha != null) bolinha.encerrar();
         pararTocador();
@@ -145,10 +156,14 @@ public class BolinhaService extends Service {
             if (appAberto) {
                 if (bolinha != null && bolinha.getParent() != null)
                     wm.removeView(bolinha);
-            } else if (telaCara == null) {
+            } else if (!caraAberta) {
                 garantirBolinha();
             }
-            if (!mutada && !falando && ouvidoLigado) {
+            if (entregando && System.currentTimeMillis() - entregandoDesde > 4000) {
+                entregando = false; // callback perdido nao trava a fila
+                entregarProxima();
+            }
+            if (!mutada && !falando && ouvidoLigado && !aguardandoResultado) {
                 if (!reconhecendo) ligarOuvido();
                 else if (System.currentTimeMillis() - ultimoInicioOuvido > 25000) {
                     pararOuvido(); // reconhecedor travado sem responder
@@ -161,7 +176,7 @@ public class BolinhaService extends Service {
     }
 
     private void garantirBolinha() {
-        if (bolinha == null || appAberto || telaCara != null) return;
+        if (bolinha == null || appAberto || caraAberta) return;
         int largura = getResources().getDisplayMetrics().widthPixels;
         int altura = getResources().getDisplayMetrics().heightPixels;
         paramsBolinha.x = Math.max(0, Math.min(paramsBolinha.x, largura - dp(64)));
@@ -198,7 +213,8 @@ public class BolinhaService extends Service {
             .setContentTitle(mutada ? "KOSA em silencio" : "KOSA ouvindo")
             .setContentText(ultimoStatus + " · toque na bolinha para "
                 + (mutada ? "voltar a ouvir" : "silenciar")
-                + " · toque duplo: cara em tela cheia (toque para sair)")
+                + " · toque duplo: cara em tela cheia (voltar/home sai)"
+                + " · arrastar pra baixo: fecha a bolinha")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentIntent(abrir)
             .addAction(new Notification.Action.Builder(null,
@@ -229,6 +245,8 @@ public class BolinhaService extends Service {
             @Override public void onPageFinished(WebView v, String url) {
                 // sincroniza o mudo guardado e entrega frases represadas
                 chamarSite("window.kosaDefinirMutado && window.kosaDefinirMutado(" + mutada + ")");
+                ultimoStatus = mutada ? "em silencio" : "ouvindo";
+                atualizarNotificacao();
                 entregarProxima();
             }
         });
@@ -243,6 +261,13 @@ public class BolinhaService extends Service {
 
     /** Chamado pelo site (?app=1): estado do ouvido e da fala. */
     public class Ponte {
+        // v1.7 diagnostico visivel: etapa da cadeia na notificacao
+        @JavascriptInterface public void status(String msg) {
+            relogio.post(() -> {
+                ultimoStatus = msg;
+                atualizarNotificacao();
+            });
+        }
         @JavascriptInterface public void ouvido(boolean ligado) {
             relogio.post(() -> {
                 ouvidoLigado = ligado;
@@ -289,13 +314,30 @@ public class BolinhaService extends Service {
     private void entregarProxima() {
         if (entregando || filaFrases.isEmpty() || web == null) return;
         entregando = true;
+        entregandoDesde = System.currentTimeMillis();
         final String dito = filaFrases.peekFirst();
         web.evaluateJavascript(
             "(window.kosaOuviu && window.kosaOuviu(" + JSONObject.quote(dito) + ")) ? 'ok' : 'nao'",
             valor -> {
                 entregando = false;
-                if (valor != null && valor.contains("ok")) filaFrases.pollFirst();
-                else relogio.postDelayed(this::entregarProxima, 900);
+                if (valor != null && valor.contains("ok")) {
+                    filaFrases.pollFirst();
+                    tentativasEntrega = 0;
+                } else {
+                    tentativasEntrega++;
+                    ultimoStatus = "entregando a frase ao site (tentativa "
+                        + tentativasEntrega + ")…";
+                    atualizarNotificacao();
+                    if (tentativasEntrega >= 6 && web != null) {
+                        // site travado/carregando pra sempre: recarrega,
+                        // a fila fica guardada e entrega ao voltar
+                        tentativasEntrega = 0;
+                        ultimoStatus = "site nao respondeu — recarregando…";
+                        atualizarNotificacao();
+                        web.reload();
+                    }
+                    relogio.postDelayed(this::entregarProxima, 900);
+                }
                 if (!filaFrases.isEmpty()) relogio.postDelayed(this::entregarProxima, 300);
             });
     }
@@ -342,11 +384,17 @@ public class BolinhaService extends Service {
                             paramsBolinha.x = inicioX + (int) (e.getRawX() - toqueX);
                             paramsBolinha.y = inicioY + (int) (e.getRawY() - toqueY);
                             wm.updateViewLayout(bolinha, paramsBolinha);
+                            mostrarAlvo(); // "mova para baixo para sair"
+                            atualizarAlvo();
                         }
                         return true;
                     case MotionEvent.ACTION_UP:
                         relogio.removeCallbacks(segurar);
-                        if (arrastou) {
+                        esconderAlvo();
+                        if (arrastou && sobreAlvo) {
+                            sobreAlvo = false;
+                            fecharBolinhaDeVez(); // soltou no alvo: fecha
+                        } else if (arrastou) {
                             getSharedPreferences("kosa", MODE_PRIVATE).edit()
                                 .putInt("bolinhaX", paramsBolinha.x)
                                 .putInt("bolinhaY", paramsBolinha.y).apply();
@@ -371,6 +419,8 @@ public class BolinhaService extends Service {
                         return true;
                     case MotionEvent.ACTION_CANCEL:
                         relogio.removeCallbacks(segurar);
+                        esconderAlvo();
+                        sobreAlvo = false;
                         return true;
                 }
                 return false;
@@ -423,105 +473,136 @@ public class BolinhaService extends Service {
         ligarOuvido();
     }
 
-    // Toque duplo na bolinha (Arthur 29/12): ocupa a tela toda, fundo
-    // preto, so a cara dela grande. v1.5 (Arthur: "nao consigo sair,
-    // cobre a tela toda"): sair e FACIL — um toque em qualquer lugar,
-    // botao X no canto, botao/gesto voltar, ou arrastar pra baixo.
-    // Sem FLAG_LAYOUT_NO_LIMITS: nao cobre barra de status/navegacao,
-    // entao home e voltar do sistema continuam alcancaveis.
+    // Toque duplo na bolinha (Arthur 29/12): tela toda preta, so a
+    // cara dela grande. v1.6 (Arthur: "tem que sair igual um app
+    // normal, nao deve precisar de botao de sair, deve sair sozinho
+    // quando eu clicar em voltar ou em home"): a cara virou uma
+    // Activity de verdade (CaraActivity) — sem X, sem dica, sem
+    // toque para sair. Voltar fecha; home fecha sozinho; a bolinha
+    // volta no cantinho.
     private void abrirCara() {
-        if (telaCara != null) return;
+        if (caraAberta) return;
+        caraAberta = true; // vigia nao traz a bolinha de volta
         if (bolinha != null && bolinha.getParent() != null) wm.removeView(bolinha);
-        telaCara = new FrameLayout(this);
-        telaCara.setBackgroundColor(Color.BLACK);
-        telaCara.setFocusable(true);
-        telaCara.setFocusableInTouchMode(true);
-        caraGrande = new MascoteView(this);
-        caraGrande.setMutada(mutada); caraGrande.setFalando(falando);
-        caraGrande.setClickable(false);
-        caraGrande.setFocusable(false);
-        int lado = Math.min(getResources().getDisplayMetrics().widthPixels,
-                            getResources().getDisplayMetrics().heightPixels);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(lado, lado);
-        lp.gravity = Gravity.CENTER;
-        telaCara.addView(caraGrande, lp);
-
-        // X visivel no canto: saida obvia
-        TextView fechar = new TextView(this);
-        fechar.setText("\u2715");
-        fechar.setTextColor(0xFFAAAAAA);
-        fechar.setTextSize(26);
-        fechar.setPadding(dp(22), dp(14), dp(22), dp(14));
-        fechar.setOnClickListener(v -> fecharCara());
-        FrameLayout.LayoutParams lpX = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT);
-        lpX.gravity = Gravity.TOP | Gravity.END;
-        telaCara.addView(fechar, lpX);
-
-        // dica discreta embaixo
-        TextView dica = new TextView(this);
-        dica.setText("toque para sair");
-        dica.setTextColor(0xFF666666);
-        dica.setTextSize(14);
-        dica.setPadding(dp(16), dp(10), dp(16), dp(18));
-        FrameLayout.LayoutParams lpDica = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT);
-        lpDica.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        telaCara.addView(dica, lpDica);
-
-        // um toque em qualquer lugar sai; arrastar pra baixo tambem
-        telaCara.setOnTouchListener(new View.OnTouchListener() {
-            private float inicioY;
-            @Override public boolean onTouch(View v, MotionEvent e) {
-                if (e.getAction() == MotionEvent.ACTION_DOWN) {
-                    inicioY = e.getRawY();
-                    return true;
-                }
-                if (e.getAction() == MotionEvent.ACTION_UP) {
-                    fecharCara(); // toque simples = sair, sem confusao
-                    return true;
-                }
-                if (e.getAction() == MotionEvent.ACTION_MOVE
-                        && e.getRawY() - inicioY > dp(90)) {
-                    fecharCara();
-                    return true;
-                }
-                return true;
-            }
-        });
-        // botao voltar fecha a cara (janela focavel recebe a tecla)
-        telaCara.setOnKeyListener((v, codigo, evento) -> {
-            if (codigo == KeyEvent.KEYCODE_BACK
-                    && evento.getAction() == KeyEvent.ACTION_UP) {
-                fecharCara();
-                return true;
-            }
-            return false;
-        });
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            0, // focavel (voltar funciona) e sem cobrir as barras do sistema
-            PixelFormat.OPAQUE);
         try {
-            wm.addView(telaCara, params);
-            telaCara.requestFocus();
+            startActivity(new Intent(this, CaraActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP));
         } catch (Exception e) {
-            telaCara = null; caraGrande = null;
+            caraAberta = false;
             garantirBolinha();
         }
     }
 
+    /** CaraActivity na frente: ela assume, bolinha some. */
+    public void registrarCara(MascoteView vista) {
+        caraAberta = true;
+        caraGrande = vista;
+        vista.setMutada(mutada);
+        vista.setFalando(falando);
+        if (bolinha != null && bolinha.getParent() != null) wm.removeView(bolinha);
+    }
+
+    /** Cara saiu (voltar, home, recentes): bolinha volta no cantinho. */
+    public void caraSaiu(MascoteView vista) {
+        if (caraGrande == vista) caraGrande = null;
+        caraAberta = false;
+        if (rodando && !appAberto) garantirBolinha();
+    }
+
     private void fecharCara() {
-        if (telaCara == null) { garantirBolinha(); return; }
-        try { if (caraGrande != null) caraGrande.encerrar(); } catch (Exception ignored) {}
-        try { if (telaCara.getParent() != null) wm.removeView(telaCara); }
-        catch (Exception ignored) {}
-        telaCara = null; caraGrande = null;
-        garantirBolinha(); // bolinha volta no cantinho, sempre
+        CaraActivity cara = CaraActivity.instancia;
+        if (cara != null) { cara.finish(); return; }
+        caraAberta = false; caraGrande = null;
+        garantirBolinha();
+    }
+
+    // ---- arrastar pra baixo para sair (Arthur 29/12, v1.6) ----
+    // Igual ao "mova para baixo para sair" dos apps de bolinha: ao
+    // arrastar, aparece o alvo embaixo no meio; soltou a bolinha
+    // sobre ele, ela fecha de vez (servico para; volta abrindo o app).
+    private void mostrarAlvo() {
+        if (alvoSair != null && alvoSair.getParent() != null) return;
+        if (alvoSair == null) {
+            alvoSair = new LinearLayout(this);
+            alvoSair.setOrientation(LinearLayout.VERTICAL);
+            alvoSair.setGravity(Gravity.CENTER_HORIZONTAL);
+            alvoCirculo = new TextView(this);
+            alvoCirculo.setText("\u2715");
+            alvoCirculo.setTextColor(Color.WHITE);
+            alvoCirculo.setTextSize(30);
+            alvoCirculo.setGravity(Gravity.CENTER);
+            alvoSair.addView(alvoCirculo,
+                new LinearLayout.LayoutParams(dp(72), dp(72)));
+            TextView rotulo = new TextView(this);
+            rotulo.setText("mova para baixo para sair");
+            rotulo.setTextColor(Color.WHITE);
+            rotulo.setTextSize(13);
+            rotulo.setGravity(Gravity.CENTER);
+            rotulo.setPadding(dp(14), 0, dp(14), 0);
+            GradientDrawable fundoRotulo = new GradientDrawable();
+            fundoRotulo.setCornerRadius(dp(14));
+            fundoRotulo.setColor(0xB3222222);
+            rotulo.setBackground(fundoRotulo);
+            LinearLayout.LayoutParams lpRotulo =
+                new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(28));
+            lpRotulo.topMargin = dp(6);
+            alvoSair.addView(rotulo, lpRotulo);
+        }
+        pintarAlvo(false);
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        params.y = dp(42); // respiro acima da barra de navegacao
+        try { wm.addView(alvoSair, params); } catch (Exception ignored) {}
+    }
+
+    private void pintarAlvo(boolean ativo) {
+        if (alvoCirculo == null) return;
+        GradientDrawable fundo = new GradientDrawable();
+        fundo.setShape(GradientDrawable.OVAL);
+        fundo.setColor(ativo ? 0xE6C62828 : 0xB3222222);
+        alvoCirculo.setBackground(fundo);
+        float escala = ativo ? 1.18f : 1f;
+        alvoCirculo.setScaleX(escala);
+        alvoCirculo.setScaleY(escala);
+    }
+
+    private void atualizarAlvo() {
+        int largura = getResources().getDisplayMetrics().widthPixels;
+        int altura = getResources().getDisplayMetrics().heightPixels;
+        // centro do circulo: margem de baixo + rotulo + metade do circulo
+        int alvoX = largura / 2;
+        int alvoY = altura - dp(42 + 28 + 6 + 36);
+        int centroX = paramsBolinha.x + dp(32);
+        int centroY = paramsBolinha.y + dp(32);
+        boolean perto = Math.hypot(centroX - alvoX, centroY - alvoY) < dp(78);
+        if (perto != sobreAlvo) {
+            sobreAlvo = perto;
+            pintarAlvo(perto); // acendeu: soltando aqui, fecha
+        }
+    }
+
+    private void esconderAlvo() {
+        if (alvoSair != null && alvoSair.getParent() != null) {
+            try { wm.removeView(alvoSair); } catch (Exception ignored) {}
+        }
+    }
+
+    private void fecharBolinhaDeVez() {
+        getSharedPreferences("kosa", MODE_PRIVATE).edit()
+            .putBoolean("desligada", true).apply();
+        esconderAlvo();
+        if (bolinha != null && bolinha.getParent() != null) wm.removeView(bolinha);
+        Toast.makeText(this, "KOSA desligada — abra o app para voltar",
+            Toast.LENGTH_SHORT).show();
+        stopSelf();
     }
 
     // Voz audivel no app (Arthur 29/12: ouvia e so respondia por texto).
@@ -624,6 +705,7 @@ public class BolinhaService extends Service {
         reconhecedor.setRecognitionListener(new RecognitionListener() {
             @Override public void onResults(Bundle resultados) {
                 reconhecendo = false;
+                aguardandoResultado = false;
                 ArrayList<String> frases = resultados.getStringArrayList(
                     SpeechRecognizer.RESULTS_RECOGNITION);
                 falhasOuvido = 0;
@@ -635,6 +717,12 @@ public class BolinhaService extends Service {
             }
             @Override public void onError(int erro) {
                 reconhecendo = false;
+                aguardandoResultado = false;
+                if (erro != SpeechRecognizer.ERROR_NO_MATCH
+                        && erro != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                    ultimoStatus = "ouvido: erro " + erro + " — religando";
+                    atualizarNotificacao();
+                }
                 // resgate: ouviu parcial mas o reconhecedor desistiu
                 if ((erro == SpeechRecognizer.ERROR_NO_MATCH
                         || erro == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
@@ -658,9 +746,26 @@ public class BolinhaService extends Service {
                 long espera = erro == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ? 900 : 400;
                 relogio.postDelayed(BolinhaService.this::ligarOuvido, espera);
             }
-            @Override public void onEndOfSpeech() { reconhecendo = false; }
+            @Override public void onEndOfSpeech() {
+                // v1.7: NAO liberar reconhecendo aqui — o vigia religava
+                // o ouvido e o startListening novo cancelava o resultado
+                // da frase que ele acabou de falar ("nao responde").
+                aguardandoResultado = true;
+                ultimoStatus = "ouvi você — entendendo…";
+                atualizarNotificacao();
+                relogio.postDelayed(() -> { // resultado nunca veio: destrava
+                    if (aguardandoResultado) {
+                        aguardandoResultado = false;
+                        reconhecendo = false;
+                        ligarOuvido();
+                    }
+                }, 6000);
+            }
             @Override public void onReadyForSpeech(Bundle p) {}
-            @Override public void onBeginningOfSpeech() {}
+            @Override public void onBeginningOfSpeech() {
+                ultimoStatus = "ouvindo você…";
+                atualizarNotificacao();
+            }
             @Override public void onRmsChanged(float rms) {}
             @Override public void onBufferReceived(byte[] b) {}
             @Override public void onPartialResults(Bundle p) {
@@ -674,7 +779,7 @@ public class BolinhaService extends Service {
     }
 
     private void ligarOuvido() {
-        if (reconhecedor == null || reconhecendo || mutada || falando || !ouvidoLigado) return;
+        if (reconhecedor == null || reconhecendo || aguardandoResultado || mutada || falando || !ouvidoLigado) return;
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
             RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
@@ -700,5 +805,6 @@ public class BolinhaService extends Service {
             try { reconhecedor.cancel(); } catch (Exception ignored) {}
         }
         reconhecendo = false;
+        aguardandoResultado = false;
     }
 }

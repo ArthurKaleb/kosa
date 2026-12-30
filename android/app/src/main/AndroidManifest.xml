@@ -23,6 +23,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".CaraActivity" android:exported="false"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:taskAffinity="br.kosa.bolinha.cara"
+            android:theme="@style/TemaCara"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
         <service android:name=".BolinhaService" android:exported="false"
             android:foregroundServiceType="microphone|specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

@@ -48,6 +48,9 @@ public class MainActivity extends Activity {
         super.onResume();
         BolinhaService.appAberto = true; // entrou no app: bolinha some
         if (!permissoesOk()) { mostrarSetup(); return; }
+        // abriu o app: vale religar mesmo se ele fechou a bolinha
+        getSharedPreferences("kosa", MODE_PRIVATE).edit()
+            .putBoolean("desligada", false).apply();
         startForegroundService(new Intent(this, BolinhaService.class));
         // servico pode levar um instante pra nascer na primeira vez
         caixa.postDelayed(this::anexar, BolinhaService.instancia == null ? 600 : 0);
@@ -98,7 +101,8 @@ public class MainActivity extends Activity {
             + "a bolinha dela fica no cantinho, sobre os outros aplicativos, ouvindo.\n\n"
             + "• Toque na bolinha: silencioso / volta a ouvir\n"
             + "• Arrastar: move a bolinha (ela fica onde você deixar)\n"
-            + "• Toque duplo: tela toda preta, só a cara dela (um toque sai)\n"
+            + "• Toque duplo: tela toda preta, só a cara dela (voltar ou home sai)\n"
+            + "• Arrastar pra baixo até o alvo: fecha a bolinha\n"
             + "• Segurar: abre o app de novo\n\n"
             + "Para isso o Android pede o microfone e a permissão "
             + "\"exibir sobre outros apps\" — ela serve só para desenhar a bolinha.");
