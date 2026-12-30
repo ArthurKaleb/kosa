@@ -435,10 +435,12 @@
     return { 'Authorization': 'Bearer ' + chave, 'Accept': 'application/vnd.github+json',
              'X-GitHub-Api-Version': '2022-11-28' };
   }
-  function ponteGitHub(chave) {
+  function ponteGitHub(chave, arquivo) {
+    var urlArquivo = 'https://api.github.com/repos/ArthurKaleb/memoria_kosa/contents/' + (arquivo || 'memoria.md');
     var shaAtual = null;
     function buscar() {
-      return fetch(API_MEMORIA, { headers: cabecalhos(chave) }).then(function (r) {
+      return fetch(urlArquivo, { headers: cabecalhos(chave) }).then(function (r) {
+        if (r.status === 404 && arquivo) { shaAtual = null; return { content: '', sha: null }; }
         if (!r.ok) throw new Error('github ' + r.status);
         return r.json();
       }).then(function (j) { shaAtual = j.sha; return b64decodificar(j.content); });
@@ -446,7 +448,7 @@
     function gravar(texto, tentou) {
       var corpo = { message: 'memória da KOSA', content: b64codificar(texto) };
       if (shaAtual) corpo.sha = shaAtual;
-      return fetch(API_MEMORIA, { method: 'PUT', headers: cabecalhos(chave),
+      return fetch(urlArquivo, { method: 'PUT', headers: cabecalhos(chave),
         body: JSON.stringify(corpo) }).then(function (r) {
         if ((r.status === 409 || r.status === 422) && !tentou)
           return buscar().then(function () { return gravar(texto, true); });
@@ -458,6 +460,80 @@
       });
     }
     return { ler: buscar, salvar: function (t) { return gravar(t, false); } };
+  }
+
+  // -- histórico do chat entre aparelhos (pedido do Arthur 29/12/2026) --
+  // Arquivo historico.md no repo PRIVADO memoria_kosa, formato otimizado:
+  // 1 linha compacta por mensagem [epochSeg, papel(0=Arthur,1=KOSA), texto]
+  // em JSON (sem repetir chaves), últimas 400 mensagens na íntegra e as
+  // mais velhas viram resumo extrativo por dia na seção ## Resumo.
+  // Mescla por id (ts+papel+texto) ao carregar/salvar: trocar de aparelho
+  // continua a conversa e um aparelho não sobrescreve o outro.
+  // Privacidade: só sai do aparelho com a chave da memória colada, e vai
+  // apenas pro repositório privado dele. Sem chave: fica no localStorage.
+  var HIST_MAX = 400, HIST_TEXTO_MAX = 500;
+  function histId(m) { return m.ts + '|' + m.papel + '|' + m.texto; }
+  function histLimpar(msgs) {
+    var vistos = {}, saida = [];
+    (msgs || []).forEach(function (m) {
+      if (!m || !m.texto) return;
+      var limpa = { ts: +m.ts || 0, papel: m.papel === 'kosa' ? 'kosa' : 'usuario',
+                    texto: String(m.texto).replace(/\s+/g, ' ').trim().slice(0, HIST_TEXTO_MAX) };
+      if (!limpa.texto || vistos[histId(limpa)]) return;
+      vistos[histId(limpa)] = 1; saida.push(limpa);
+    });
+    return saida.sort(function (a, b) { return a.ts - b.ts; });
+  }
+  function histResumir(velhas, resumoAnterior) {
+    if (!velhas.length) return resumoAnterior || '';
+    var porDia = {};
+    velhas.forEach(function (m) {
+      var dia = new Date(m.ts).toISOString().slice(0, 10);
+      porDia[dia] = porDia[dia] || { n: 0, temas: [] };
+      porDia[dia].n++;
+      if (m.papel === 'usuario' && porDia[dia].temas.length < 3)
+        porDia[dia].temas.push(m.texto.slice(0, 60));
+    });
+    var linhas = Object.keys(porDia).sort().map(function (dia) {
+      return '- ' + dia + ' (' + porDia[dia].n + ' msgs): ' + porDia[dia].temas.join(' · ');
+    });
+    var tudo = ((resumoAnterior || '').trim() + '\n' + linhas.join('\n')).trim().split('\n');
+    return tudo.slice(-60).join('\n'); // resumo também tem teto
+  }
+  function histSerializar(msgs, resumoAnterior) {
+    var limpas = histLimpar(msgs);
+    var velhas = limpas.length > HIST_MAX ? limpas.slice(0, limpas.length - HIST_MAX) : [];
+    var recentes = limpas.slice(-HIST_MAX);
+    var resumo = histResumir(velhas, resumoAnterior);
+    var corpo = recentes.map(function (m) {
+      return JSON.stringify([Math.round(m.ts / 1000), m.papel === 'kosa' ? 1 : 0, m.texto]);
+    }).join('\n');
+    return { texto: '# Histórico de conversa da KOSA\n\n' +
+      'Arquivo otimizado: últimas ' + HIST_MAX + ' mensagens na íntegra (1 linha compacta por mensagem), ' +
+      'as mais velhas resumidas abaixo. Repositório privado.\n\n## Resumo\n' + resumo +
+      '\n\n## Mensagens\n' + corpo + '\n', mensagens: recentes, resumo: resumo };
+  }
+  function histParse(texto) {
+    var msgs = [], resumo = '', secao = '';
+    String(texto || '').split(/\r?\n/).forEach(function (linha) {
+      var t = linha.trim();
+      if (t.indexOf('## ') === 0) { secao = normalizar(t.slice(3)); return; }
+      if (secao.indexOf('resumo') === 0) { if (t) resumo += linha + '\n'; return; }
+      if (t.charAt(0) !== '[') return;
+      try {
+        var a = JSON.parse(t);
+        if (Array.isArray(a) && a.length >= 3)
+          msgs.push({ ts: a[0] * 1000, papel: a[1] ? 'kosa' : 'usuario', texto: String(a[2]) });
+      } catch (e) {}
+    });
+    return { mensagens: histLimpar(msgs), resumo: resumo.trim() };
+  }
+  var histPonte = null, histResumo = '', histStatus = 'local';
+  function histObterPonte() {
+    var chave = chaveSite(armazenamento());
+    if (!chave) { histPonte = null; histStatus = 'local'; return null; }
+    if (!histPonte) histPonte = ponteGitHub(chave, 'historico.md');
+    return histPonte;
   }
   function testarChave(chave) {
     chave = String(chave || '').trim();
@@ -1313,6 +1389,37 @@
       sessaoPrincipal.definirFato(chave, valor);
       return chave + ' = ' + valor;
     },
+
+    // Histórico do chat entre aparelhos (historico.md no memoria_kosa)
+    historico: {
+      status: function () { return histStatus; },
+      carregar: function () {
+        var ponte = histObterPonte();
+        if (!ponte) return Promise.resolve(null);
+        histStatus = 'carregando';
+        return ponte.ler().then(function (texto) {
+          var lido = histParse(texto);
+          histResumo = lido.resumo; histStatus = 'ligado';
+          return lido.mensagens;
+        }).catch(function () { histStatus = 'indisponivel'; return null; });
+      },
+      // Mescla com o remoto antes de gravar (outro aparelho pode ter
+      // falado no meio) e devolve a lista mesclada pra tela usar.
+      salvar: function (msgs) {
+        var ponte = histObterPonte();
+        if (!ponte) return Promise.resolve(null);
+        return ponte.ler().then(function (texto) {
+          var remoto = histParse(texto);
+          var mescladas = histLimpar(remoto.mensagens.concat(msgs || []));
+          var ser = histSerializar(mescladas, remoto.resumo || histResumo);
+          histResumo = ser.resumo;
+          return ponte.salvar(ser.texto).then(function () {
+            histStatus = 'ligado'; return ser.mensagens;
+          });
+        }).catch(function () { histStatus = 'indisponivel'; return null; });
+      }
+    },
+    _historicoTeste: { serializar: histSerializar, parse: histParse, limpar: histLimpar },
     memoriaStatus: function () { return sessaoPrincipal.memoriaRemota; },
     memoriaFonte: function () { return sessaoPrincipal.fonteMemoria; },
     chaveMemoria: {
@@ -1324,7 +1431,7 @@
           if (!r.ok) return r;
           var loja = armazenamento();
           if (!loja) return { ok: false, erro: 'este navegador não guarda a chave' };
-          loja.setItem(CHAVE_API, chave);
+          loja.setItem(CHAVE_API, chave); histPonte = null;
           sessaoPrincipal.ponte = ponteGitHub(chave);
           sessaoPrincipal.fonteMemoria = 'site';
           return sessaoPrincipal.carregarMemoriaRemota().then(function (ok) {
@@ -1334,7 +1441,7 @@
       },
       apagar: function () {
         var loja = armazenamento();
-        if (loja) loja.removeItem(CHAVE_API);
+        if (loja) loja.removeItem(CHAVE_API); histPonte = null; histStatus = 'local';
         if (sessaoPrincipal.fonteMemoria === 'site') {
           sessaoPrincipal.ponte = (typeof window !== 'undefined' && window.kosaMemoria) || null;
           sessaoPrincipal.fonteMemoria = sessaoPrincipal.ponte ? 'programa' : 'local';

@@ -411,7 +411,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v6.1</span>
+  <span class="versao" id="versao">v6.2</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -1727,11 +1727,71 @@
   // Contexto compartilhado da conversa atual (vale nos dois modelos).
   // Memória pessoal: Arthur mudou de decisão em 29/12/2026 (noite) —
   // agora ela PODE ir pro Gemini e ele pode anotar memórias novas.
-  var historicoConversa = []; // [{papel:'usuario'|'kosa', texto}]
-  function registrarConversa(papel, texto) {
-    historicoConversa.push({ papel: papel, texto: texto });
-    if (historicoConversa.length > 20) historicoConversa = historicoConversa.slice(-20);
+  // Memória do chat (v6.2, pedido do Arthur): histórico salvo neste
+  // aparelho e sincronizado no historico.md do repo privado
+  // memoria_kosa (com a chave da memória colada) — trocar de aparelho
+  // continua a conversa de onde parou. Sem chave: só local.
+  var historicoConversa = []; // [{ts, papel:'usuario'|'kosa', texto}]
+  try { historicoConversa = JSON.parse(localStorage.getItem('kosa-historico-chat') || '[]') || []; }
+  catch (e) { historicoConversa = []; }
+  var timerHistorico = null;
+  function guardarHistoricoLocal() {
+    try { localStorage.setItem('kosa-historico-chat',
+      JSON.stringify(historicoConversa.slice(-400))); } catch (e) {}
   }
+  function sincronizarHistorico() {
+    clearTimeout(timerHistorico);
+    timerHistorico = setTimeout(function () {
+      try {
+        if (!window.JarvisSistema || !JarvisSistema.historico) return;
+        JarvisSistema.historico.salvar(historicoConversa).then(function (mescladas) {
+          if (mescladas && mescladas.length > historicoConversa.length) {
+            historicoConversa = mescladas; guardarHistoricoLocal();
+          }
+        });
+      } catch (e) {}
+    }, 3000); // agrupa a troca inteira numa gravação só
+  }
+  function registrarConversa(papel, texto) {
+    if (!texto) return;
+    historicoConversa.push({ ts: Date.now(), papel: papel, texto: String(texto) });
+    if (historicoConversa.length > 400) historicoConversa = historicoConversa.slice(-400);
+    guardarHistoricoLocal();
+    sincronizarHistorico();
+  }
+  // Ao abrir: mostra as últimas mensagens e puxa o histórico do outro
+  // aparelho (mescla sem duplicar), pra continuar a conversa.
+  (function carregarHistoricoChat() {
+    function mostrar(msgs) {
+      log.innerHTML = '';
+      msgs.slice(-30).forEach(function (m) {
+        add(m.texto, m.papel === 'usuario' ? 'user' : 'bot');
+      });
+    }
+    if (historicoConversa.length) mostrar(historicoConversa);
+    function puxar(tentativa) {
+      try {
+        if (!window.JarvisSistema || !JarvisSistema.historico) {
+          if (tentativa < 10) setTimeout(function () { puxar(tentativa + 1); }, 800);
+          return;
+        }
+        JarvisSistema.historico.carregar().then(function (remotas) {
+          if (!remotas || !remotas.length) return;
+          var vistos = {};
+          historicoConversa.forEach(function (m) { vistos[m.ts + '|' + m.papel + '|' + m.texto] = 1; });
+          var novas = remotas.filter(function (m) {
+            return !vistos[m.ts + '|' + m.papel + '|' + m.texto];
+          });
+          if (!novas.length) return;
+          historicoConversa = historicoConversa.concat(novas)
+            .sort(function (a, b) { return a.ts - b.ts; }).slice(-400);
+          guardarHistoricoLocal();
+          mostrar(historicoConversa);
+        });
+      } catch (e) {}
+    }
+    puxar(0);
+  })();
   function chaveApi() { try { return localStorage.getItem('kosa-api-chave') || ''; } catch (e) { return ''; } }
   function algumaChaveApi() { return !!chaveApi(); }
   function marcarModelo() {
