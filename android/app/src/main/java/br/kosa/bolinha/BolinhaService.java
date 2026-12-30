@@ -77,7 +77,7 @@ public class BolinhaService extends Service {
     public static volatile BolinhaService instancia;
     public static volatile boolean appAberto = false; // bolinha nao existe dentro do app
 
-    private static final String SITE = "https://arthurkaleb.github.io/kosa/?app=1";
+    private static final String SITE = "https://arthurkaleb.github.io/kosa/?app=1&v=7.3"; // v2.2 cache-bust: site velho em cache nao prende
 
     private WindowManager wm;
     private MascoteView bolinha;
@@ -457,6 +457,7 @@ public class BolinhaService extends Service {
             }
         });
         web.addJavascriptInterface(new Ponte(), "KosaApp");
+        try { web.clearCache(true); } catch (Exception ignored) {}
         web.loadUrl(SITE);
     }
     /** Chamado pelo site (?app=1): estado do ouvido e da fala. */
@@ -505,6 +506,28 @@ public class BolinhaService extends Service {
             });
         }
     }
+
+    // ---- diagnostico visivel na tela do app (v2.2) ----
+    public String diagnostico() {
+        return (mutada ? "MUTADA · " : "") + ultimoStatus
+            + " · voz " + (ttsPronto ? "pronta" : "preparando")
+            + " · ouvido " + (reconhecendo ? "ouvindo" : aguardandoResultado ? "entendendo" : "parado")
+            + (filaFrases.isEmpty() ? "" : " · fila " + filaFrases.size());
+    }
+    public boolean estaMutada() { return mutada; }
+    public void testarVoz() {
+        ultimoStatus = "testando a voz…"; atualizarNotificacao();
+        falarNativo("Oi, Kaleb. A voz esta funcionando.", 990001);
+    }
+    public void forcarOuvir() {
+        if (mutada) alternarMudo();
+        ouvidoLigado = true;
+        if (!micLiberado) promoverMic();
+        pararOuvido();
+        ultimoStatus = "ouvindo — pode falar"; atualizarNotificacao();
+        relogio.postDelayed(this::ligarOuvido, 300);
+    }
+    public void alternarMudoPublico() { alternarMudo(); }
 
     private void chamarSite(String js) {
         if (web != null) web.evaluateJavascript(js, null);
@@ -1158,6 +1181,7 @@ public class BolinhaService extends Service {
                         && erro != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                     ultimoStatus = "ouvido: erro " + erro + " — religando";
                     atualizarNotificacao();
+                    chamarSite("window.kosaErroOuvidoApp && window.kosaErroOuvidoApp(" + erro + ")");
                 }
                 // resgate: ouviu parcial mas o reconhecedor desistiu
                 if ((erro == SpeechRecognizer.ERROR_NO_MATCH

@@ -29,6 +29,10 @@ import java.util.List;
 public class MainActivity extends Activity {
     private FrameLayout caixa;
     private TextView status;
+    private TextView diag;
+    private Button btnMudo;
+    private final android.os.Handler relogio =
+        new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean siteNaTela = false;
     private boolean pedindoRuntime = false; // dialogo do sistema aberto
     private int tentativasAnexar = 0;
@@ -37,7 +41,61 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         caixa = new FrameLayout(this);
         caixa.setBackgroundColor(0xFFF6F6F3);
-        setContentView(caixa);
+        // v2.2 diagnostico visivel (Arthur: "nao responde"): faixa
+        // embaixo mostrando a etapa real + botoes de teste direto,
+        // sem depender do site. Site ocupa o resto, sem corte.
+        LinearLayout raiz = new LinearLayout(this);
+        raiz.setOrientation(LinearLayout.VERTICAL);
+        raiz.addView(caixa, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout faixa = new LinearLayout(this);
+        faixa.setOrientation(LinearLayout.HORIZONTAL);
+        faixa.setGravity(Gravity.CENTER_VERTICAL);
+        faixa.setBackgroundColor(0xFF161616);
+        int pad = (int) (8 * getResources().getDisplayMetrics().density);
+        faixa.setPadding(pad, pad / 2, pad, pad / 2);
+        diag = new TextView(this);
+        diag.setText("KOSA iniciando…");
+        diag.setTextColor(0xFFFFFFFF);
+        diag.setTextSize(12);
+        faixa.addView(diag, new LinearLayout.LayoutParams(0,
+            LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button btnVoz = new Button(this);
+        btnVoz.setText("Testar voz");
+        btnVoz.setOnClickListener(v -> {
+            if (BolinhaService.instancia != null)
+                BolinhaService.instancia.testarVoz();
+        });
+        faixa.addView(btnVoz);
+        Button btnOuvir = new Button(this);
+        btnOuvir.setText("Ouvir");
+        btnOuvir.setOnClickListener(v -> {
+            if (BolinhaService.instancia != null)
+                BolinhaService.instancia.forcarOuvir();
+        });
+        faixa.addView(btnOuvir);
+        btnMudo = new Button(this);
+        btnMudo.setText("Silenciar");
+        btnMudo.setOnClickListener(v -> {
+            if (BolinhaService.instancia != null)
+                BolinhaService.instancia.alternarMudoPublico();
+        });
+        faixa.addView(btnMudo);
+        raiz.addView(faixa);
+        setContentView(raiz);
+        relogio.post(this::atualizarDiag);
+    }
+
+    private void atualizarDiag() {
+        BolinhaService servico = BolinhaService.instancia;
+        if (diag != null) {
+            diag.setText(servico == null
+                ? "servico iniciando…" : servico.diagnostico());
+        }
+        if (btnMudo != null && servico != null) {
+            btnMudo.setText(servico.estaMutada() ? "Desmutar" : "Silenciar");
+        }
+        relogio.postDelayed(this::atualizarDiag, 500);
     }
 
     private boolean permissoesOk() {

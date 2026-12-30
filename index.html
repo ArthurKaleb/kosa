@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="KOSA">
-<link rel="manifest" href="manifest.json?v=7.2">
+<link rel="manifest" href="manifest.json?v=7.3">
 <link rel="icon" type="image/png" sizes="192x192" href="l192.png">
 <link rel="apple-touch-icon" href="l192.png">
 <title>KOSA — IA própria do Arthur</title>
@@ -433,7 +433,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v7.2</span>
+  <span class="versao" id="versao">v7.3</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -471,9 +471,9 @@
 <button class="tres-pontos" id="tres-pontos" aria-label="Histórico do chat" title="Histórico do chat">···</button>
 <div class="historico" id="historico"><div class="conteudo"><h2>Histórico</h2><div id="log"></div></div></div>
 
-<script src="jarvis.js?v=7.2"></script>
-<script src="sistema.js?v=7.2"></script>
-<script src="modelo-proprio.js?v=7.2"></script>
+<script src="jarvis.js?v=7.3"></script>
+<script src="sistema.js?v=7.3"></script>
+<script src="modelo-proprio.js?v=7.3"></script>
 <script>
   var log = document.getElementById('log');
   var linha = document.getElementById('linha-resposta');
@@ -2095,6 +2095,19 @@
     });
   }
   function perguntar(text, jaRegistrado) {
+    // v7.3 watchdog: nenhuma pergunta fica sem resposta (Arthur:
+    // "voltamos pra estaca 0, nao responde"). Se em 35s nada
+    // respondeu, ela avisa falando e por texto, sem fingir.
+    if (!jaRegistrado) {
+      var marcaResposta = window.__kosaUltimaRespostaEm || 0;
+      setTimeout(function () {
+        if ((window.__kosaUltimaRespostaEm || 0) === marcaResposta && !falando) {
+          estado.textContent = 'demorou demais — tenta de novo';
+          if (typeof statusApp === 'function') statusApp('sem resposta em 35s');
+          responder('Demorei demais pra responder, Kaleb. Tenta de novo, por favor.');
+        }
+      }, 35000);
+    }
     // v7.1 histórico na entrada: registra JÁ, antes de qualquer rota
     // (JARVIS local, bom dia, mascotinho, autonomia, modelo, API).
     // jaRegistrado = reprocesso do bom dia, não registra de novo.
@@ -2621,8 +2634,8 @@
       });
     return faberPromessa;
   }
-  document.addEventListener('pointerdown', function () { carregarFaber(); }, { once: true });
-  document.addEventListener('keydown', function () { carregarFaber(); }, { once: true });
+  document.addEventListener('pointerdown', function () { if (!modoApp) carregarFaber(); }, { once: true });
+  document.addEventListener('keydown', function () { if (!modoApp) carregarFaber(); }, { once: true });
   if (modoDesktop || modoPapelChrome) carregarFaber(); // v7.0: no app NAO carrega Faber (WASM no celular travava a fila e ela ficava muda)
   // v4.0 latencia: pre-carrega a Faber assim que a pagina fica ociosa,
   // sem esperar clique/tecla (modelo ~95 MB baixa 1x e fica em cache).
@@ -2781,6 +2794,11 @@
     // nativa do Android DIRETO, no canal de midia, com confirmacao
     // de inicio (kosaInicioFalaApp). Sem confirmacao em 2,5s ou com
     // erro, cai pra reserva de audio do Google na hora — nunca muda.
+    if (modoApp && !(window.KosaApp && window.KosaApp.falarTexto)) {
+      estado.textContent = 'ponte do app nao carregou — voz reserva';
+      falarReserva(texto, token);
+      return;
+    }
     if (modoApp && window.KosaApp && window.KosaApp.falarTexto) {
       estado.textContent = 'falando…';
       statusApp('falando: "' + String(texto).slice(0, 40) + '"');
@@ -3355,6 +3373,9 @@
       bolhaMic.classList.remove('ouvindo-fala');
       if (!falando) estado.textContent = 'entendendo…';
     };
+    window.kosaErroOuvidoApp = function (codigo) {
+      if (!falando) estado.textContent = 'ouvido: erro ' + codigo + ' — religando…';
+    };
     window.kosaNaoEntendiApp = function () {
       limparParcial();
       bolhaMic.classList.remove('ouvindo-fala');
@@ -3375,7 +3396,13 @@
         atualizarBolha();
       }
       if (falando) { filaApp.push(dito); return true; }
-      perguntar(dito);
+      estado.textContent = 'pensando…';
+      try { perguntar(dito); }
+      catch (e) {
+        estado.textContent = 'erro ao pensar: ' + (e && e.message || e);
+        statusApp('erro ao pensar: ' + (e && e.message || e));
+        try { responder('Deu um erro aqui dentro, Kaleb: ' + (e && e.message || e) + '. Tenta de novo.'); } catch (e2) {}
+      }
       return true;
     };
     window.kosaEntregarFilaApp = function () {
@@ -3560,13 +3587,13 @@
               vv.addEventListener('scroll', ajustarTeclado); }
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('service-worker.js?v=7.2').catch(function () {});
+        navigator.serviceWorker.register('service-worker.js?v=7.3').catch(function () {});
       });
     }
   })();
 </script>
 
-<script src="IA/emocao.js?v=7.2"></script>
-<script src="IA/rosto.js?v=7.2"></script>
+<script src="IA/emocao.js?v=7.3"></script>
+<script src="IA/rosto.js?v=7.3"></script>
 </body>
 </html>
