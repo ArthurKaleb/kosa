@@ -13,6 +13,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import java.util.Locale;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -52,6 +55,7 @@ public class BolinhaService extends Service {
     public static final String ACAO_SAIR = "br.kosa.bolinha.SAIR";
     public static volatile boolean rodando = false;
     public static volatile BolinhaService instancia;
+    public static volatile boolean appAberto = false; // bolinha nao existe dentro do app
 
     private static final String SITE = "https://arthurkaleb.github.io/kosa/?app=1";
 
@@ -66,6 +70,8 @@ public class BolinhaService extends Service {
     private SpeechRecognizer reconhecedor;
     private boolean reconhecendo = false;
     private final Handler relogio = new Handler(Looper.getMainLooper());
+    private TextToSpeech tts; private boolean ttsPronto=false;
+    private FrameLayout telaCara; private MascoteView caraGrande;
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
@@ -78,6 +84,7 @@ public class BolinhaService extends Service {
         criarWeb();
         esconderWeb();
         criarBolinha();
+        criarTts();
         criarReconhecedor();
         relogio.postDelayed(this::ligarOuvido, 1200);
     }
@@ -96,8 +103,10 @@ public class BolinhaService extends Service {
         relogio.removeCallbacksAndMessages(null);
         pararOuvido();
         if (reconhecedor != null) { reconhecedor.destroy(); reconhecedor = null; }
+        fecharCara();
         if (bolinha != null && bolinha.getParent() != null) wm.removeView(bolinha);
         if (bolinha != null) bolinha.encerrar();
+        if (tts != null) { tts.stop(); tts.shutdown(); }
         if (web != null) web.destroy();
         super.onDestroy();
     }
@@ -170,10 +179,17 @@ public class BolinhaService extends Service {
                 if (ligado && !mutada) ligarOuvido(); else pararOuvido();
             });
         }
+        @JavascriptInterface public void falarTexto(String texto, int token) {
+            relogio.post(() -> falarNativo(texto, token));
+        }
+        @JavascriptInterface public void pararFala(boolean v) {
+            relogio.post(() -> { if (tts != null) tts.stop(); });
+        }
         @JavascriptInterface public void falando(boolean esta) {
             relogio.post(() -> {
                 falando = esta;
                 if (bolinha != null) bolinha.setFalando(esta);
+                if (caraGrande != null) caraGrande.setFalando(esta);
                 if (esta) pararOuvido();          // nao ouve a si mesma
                 else relogio.postDelayed(BolinhaService.this::ligarOuvido, 700);
             });
@@ -239,7 +255,7 @@ public class BolinhaService extends Service {
                             long agora = System.currentTimeMillis();
                             if (agora - ultimoToque < 350) {
                                 ultimoToque = 0;
-                                abrirSite();          // toque duplo
+                                abrirCara();          // toque duplo: tela toda preta, so a cara
                             } else {
                                 ultimoToque = agora;
                                 // clique simples = silencioso; espera um
@@ -260,12 +276,13 @@ public class BolinhaService extends Service {
                 return false;
             }
         });
-        wm.addView(bolinha, paramsBolinha);
+        if (!appAberto) wm.addView(bolinha, paramsBolinha);
     }
 
     private void alternarMudo() {
         mutada = !mutada;
         if (bolinha != null) bolinha.setMutada(mutada);
+        if (caraGrande != null) caraGrande.setMutada(mutada);
         chamarSite("window.kosaDefinirMutado && window.kosaDefinirMutado(" + mutada + ")");
         if (mutada) pararOuvido(); else ligarOuvido();
         atualizarNotificacao();
@@ -283,6 +300,7 @@ public class BolinhaService extends Service {
 
     /** Activity aberta: site entra nela e a bolinha some. */
     public void anexarSite(FrameLayout caixa) {
+        appAberto = true; fecharCara();
         if (esconderijo != null && esconderijo.getParent() != null) {
             wm.removeView(esconderijo);
             esconderijo = null;
@@ -296,8 +314,100 @@ public class BolinhaService extends Service {
 
     /** Activity fechou/foi pra tras: WebView vive escondida, bolinha aparece. */
     public void soltarSite() {
+        appAberto = false;
         esconderWeb();
-        if (bolinha != null && bolinha.getParent() == null) wm.addView(bolinha, paramsBolinha);
+        if (bolinha != null && bolinha.getParent() == null && telaCara == null)
+            wm.addView(bolinha, paramsBolinha);
+    }
+
+    // Toque duplo na bolinha (Arthur 29/12): ocupa a tela toda, fundo
+    // preto, so a cara dela grande. Toque duplo de novo (ou segurar)
+    // volta pra bolinha; clique simples muta/desmuta igual.
+    private void abrirCara() {
+        if (telaCara != null) return;
+        if (bolinha != null && bolinha.getParent() != null) wm.removeView(bolinha);
+        telaCara = new FrameLayout(this);
+        telaCara.setBackgroundColor(Color.BLACK);
+        caraGrande = new MascoteView(this);
+        caraGrande.setMutada(mutada); caraGrande.setFalando(falando);
+        int lado = Math.min(getResources().getDisplayMetrics().widthPixels,
+                            getResources().getDisplayMetrics().heightPixels);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(lado, lado);
+        lp.gravity = Gravity.CENTER;
+        telaCara.addView(caraGrande, lp);
+        telaCara.setOnTouchListener(new View.OnTouchListener() {
+            private long ultimoToque; private final Runnable segurar = () -> fecharCara();
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                    relogio.postDelayed(segurar, 600);
+                } else if (e.getAction() == MotionEvent.ACTION_UP) {
+                    relogio.removeCallbacks(segurar);
+                    long agora = System.currentTimeMillis();
+                    if (agora - ultimoToque < 350) { ultimoToque = 0; fecharCara(); }
+                    else {
+                        ultimoToque = agora;
+                        relogio.postDelayed(() -> {
+                            if (ultimoToque != 0) { ultimoToque = 0; alternarMudo();
+                                if (caraGrande != null) caraGrande.setMutada(mutada); }
+                        }, 360);
+                    }
+                } else if (e.getAction() == MotionEvent.ACTION_CANCEL) {
+                    relogio.removeCallbacks(segurar);
+                }
+                return true;
+            }
+        });
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.OPAQUE);
+        wm.addView(telaCara, params);
+    }
+
+    private void fecharCara() {
+        if (telaCara == null) return;
+        if (caraGrande != null) caraGrande.encerrar();
+        if (telaCara.getParent() != null) wm.removeView(telaCara);
+        telaCara = null; caraGrande = null;
+        if (!appAberto && bolinha != null && bolinha.getParent() == null)
+            wm.addView(bolinha, paramsBolinha);
+    }
+
+    // Voz audivel no app (Arthur 29/12: ouvia e so respondia por texto).
+    // Faber WASM/reserva nao saiam na WebView; TTS nativo pt-BR sai.
+    private void criarTts() {
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS) {
+                int r = tts.setLanguage(new Locale("pt", "BR"));
+                ttsPronto = r != TextToSpeech.LANG_MISSING_DATA
+                         && r != TextToSpeech.LANG_NOT_SUPPORTED;
+                tts.setSpeechRate(1.05f);
+            }
+        });
+        tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            @Override public void onStart(String id) {}
+            @Override public void onDone(String id) { fimFala(id); }
+            @Override public void onError(String id) { fimFala(id); }
+            private void fimFala(String id) {
+                relogio.post(() -> chamarSite(
+                    "window.kosaFimFalaApp && window.kosaFimFalaApp(" + id + ")"));
+            }
+        });
+    }
+
+    private void falarNativo(String texto, int token) {
+        if (tts == null || !ttsPronto || texto == null || texto.trim().isEmpty()) {
+            // sem TTS: avisa o fim pro site nao travar esperando
+            chamarSite("window.kosaFimFalaApp && window.kosaFimFalaApp(" + token + ")");
+            return;
+        }
+        Bundle opcoes = new Bundle();
+        opcoes.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+        tts.speak(texto, TextToSpeech.QUEUE_FLUSH, opcoes, String.valueOf(token));
     }
 
     private void esconderWeb() {

@@ -402,7 +402,7 @@
   if (/[?&](desktop|papel-chrome)=1/.test(location.search)) document.body.classList.add('modo-desktop');
 </script>
 <div class="rodape-esq">
-  <span class="versao" id="versao">v6.4</span>
+  <span class="versao" id="versao">v6.5</span>
   <button class="botao-chave" id="botao-chave" title="Chave da memória" aria-label="Chave da memória">chave</button>
   <button class="link-modelo" id="botao-modelo" type="button" title="Trocar entre a API externa e o nosso modelo próprio">modelo: api</button>
   <button class="botao-api" id="botao-api" type="button" title="Chave da API de IA (Gemini)">api</button>
@@ -2315,6 +2315,7 @@
       try { faberAudio.pause(); } catch (e) {} faberAudio = null;
     }
     if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
+    if (modoApp) avisarApp('pararFala', true);
   }
   function encerrarFala(token) {
     if (token !== falaToken) return;
@@ -2445,7 +2446,7 @@
   }
   document.addEventListener('pointerdown', function () { carregarFaber(); }, { once: true });
   document.addEventListener('keydown', function () { carregarFaber(); }, { once: true });
-  if (modoDesktop || modoPapelChrome || modoApp) carregarFaber(); // pre-carrega: papel offscreen nao recebe clique/tecla
+  if (modoDesktop || modoPapelChrome) carregarFaber(); // app: TTS nativo, sem baixar Faber // pre-carrega: papel offscreen nao recebe clique/tecla
   // v4.0 latencia: pre-carrega a Faber assim que a pagina fica ociosa,
   // sem esperar clique/tecla (modelo ~95 MB baixa 1x e fica em cache).
   if (window.requestIdleCallback) requestIdleCallback(function () { carregarFaber(); }, { timeout: 2500 });
@@ -2563,6 +2564,13 @@
     if (!vozLiberada) return;
     pararSons();
     var token = iniciarFala(texto);
+    // App Android (v6.5): a Faber (WASM pesada) e a reserva nao saiam
+    // audiveis na WebView — ela ouvia e respondia so por texto. No app
+    // quem fala e o TTS nativo do Android, pela ponte; ele avisa o fim
+    // por window.kosaFimFalaApp. Watchdog continua de rede de seguranca.
+    if (modoApp && window.KosaApp && window.KosaApp.falarTexto) {
+      try { window.KosaApp.falarTexto(String(texto), token); return; } catch (e) {}
+    }
     if (faberPronta && faberSessao && !faberDesligada) { falarFaber(texto, token); return; }
     // Espera a Faber (nada de cair pra voz do Google em silencio).
     estado.textContent = 'carregando voz Faber…';
@@ -3060,6 +3068,7 @@
       if (!!mutado === !escutando) return;
       alternarMicrofone();
     };
+    window.kosaFimFalaApp = function (token) { encerrarFala(Number(token)); };
     window.kosaEstadoApp = function () {
       return JSON.stringify({ escutando: escutando, falando: falando });
     };
